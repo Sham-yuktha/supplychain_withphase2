@@ -30,10 +30,11 @@ export function useCycleLifecycle() {
   const stepInfo = (n) => entry?.steps?.[String(n)] || null
 
   const runStep = useMutation({
-    mutationFn: ({ n, file }) => STEP_CALLS[n](period, file).then(r => r.data),
-    onSettled: () => {
+    mutationFn: ({ n, file, p }) => STEP_CALLS[n](p ?? period, file).then(r => r.data),
+    onSettled: (_, __, vars) => {
       qc.invalidateQueries({ queryKey: ['cycleState'] })
-      qc.invalidateQueries({ queryKey: ['cycleForecast', period] })
+      if (vars?.n === 1) qc.invalidateQueries({ queryKey: ['cycleForecast', period] })
+      if (vars?.n === 3) qc.invalidateQueries({ queryKey: ['cycleEvaluation', period] })
     },
   })
   const close = useMutation({

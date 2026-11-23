@@ -9,8 +9,8 @@
  * ZERO Math.random(), zero simulated timeouts, zero placeholder values.
  */
 
-import { useState, useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useState, useMemo, useEffect } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   RefreshCw, CheckCircle, Upload, Cpu, Rocket, AlertTriangle, Factory,
   Warehouse, Truck, Users, Lightbulb, FileUp, ShieldCheck, Activity,
@@ -66,6 +66,7 @@ const round = (num, dec = 1) => Number(Math.round(num + 'e' + dec) + 'e-' + dec)
 
 export default function ForecastPage() {
   const toast = useToast()
+  const qc = useQueryClient()
   const { navigateToPage } = useSharedParams()
   const [activeTab, setActiveTab] = useState('intelligence')
   const [actualsFile, setActualsFile] = useState(null)
@@ -81,12 +82,31 @@ export default function ForecastPage() {
   const nextPeriod = (currIdx >= 0 && currIdx + 1 < available.length) ? available[currIdx + 1].period : null
 
   // ── Month-scoped queries ──────────────────────────────────────────────────
+  const step1Done = L.stepInfo(1)?.status === 'COMPLETED'
+  const step3Done = L.stepInfo(3)?.status === 'COMPLETED'
+
   const { data: forecastRaw } = useQuery({
     queryKey: ['cycleForecast', cycleMonth],
     queryFn:  () => api.cycle.getForecast(cycleMonth).then(r => r.data),
-    enabled:  !!cycleMonth && cycleStep >= 2,
+    enabled:  !!cycleMonth && step1Done,
     retry: false,
+    staleTime: 0,
   })
+
+  const { data: evaluationRaw } = useQuery({
+    queryKey: ['cycleEvaluation', cycleMonth],
+    queryFn:  () => api.cycle.getEvaluation(cycleMonth).then(r => r.data),
+    enabled:  !!cycleMonth && step3Done,
+    retry: false,
+    staleTime: 0,
+  })
+
+  // Invalidate cached queries when period or step changes so fresh data loads
+  useEffect(() => {
+    if (!cycleMonth) return
+    if (step1Done) qc.invalidateQueries({ queryKey: ['cycleForecast', cycleMonth] })
+    if (step3Done) qc.invalidateQueries({ queryKey: ['cycleEvaluation', cycleMonth] })
+  }, [cycleMonth, step1Done, step3Done]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const { data: analyticsRaw } = useQuery({
     queryKey: ['supplyChain', 'datasetAnalytics'],
@@ -149,10 +169,14 @@ export default function ForecastPage() {
   const tpkeDetail  = stepInfo(6)?.detail || null
   const learnDetail = stepInfo(7)?.detail || null
 
-  const evalMape = evalDetail?.demand_mape != null ? evalDetail.demand_mape.toFixed(2) : null
+  // evaluation.json fetched directly (step detail strips comparison_records)
+  const fullEval = evaluationRaw || {}
+  const evalMape = (fullEval.demand_mape ?? evalDetail?.demand_mape) != null
+    ? (fullEval.demand_mape ?? evalDetail?.demand_mape).toFixed(2) : null
   const evalAccuracy = evalMape != null ? Math.max(0, 100 - parseFloat(evalMape)).toFixed(1) : null
-  const evalF1 = evalDetail?.late_delivery_f1 != null ? (evalDetail.late_delivery_f1 * 100).toFixed(1) : null
-  const comparisonRecords = evalDetail?.comparison_records || []
+  const evalF1 = (fullEval.late_delivery_f1 ?? evalDetail?.late_delivery_f1) != null
+    ? ((fullEval.late_delivery_f1 ?? evalDetail?.late_delivery_f1) * 100).toFixed(1) : null
+  const comparisonRecords = fullEval.comparison_records || evalDetail?.comparison_records || []
 
   const overallConf = f.overall_confidence != null ? f.overall_confidence : null
   const activeGraphVersion = kgDetail?.graph_version || graphStats.graph_version || '—'
@@ -160,13 +184,14 @@ export default function ForecastPage() {
   const activeModelVersion = learnDetail?.retrained_models?.[0]?.version || modelsRaw?.find?.(m => m.model_name === 'demand')?.model_version || '—'
 
   const formatFI = (fiData) => {
-    const list = fiData?.feature_importances || fiData?.features || []
+    const raw = fiData?.data || fiData || {}
+    const list = raw.top_features || raw.feature_importances || raw.features || []
     if (list.length > 0) {
-      const sorted = [...list].sort((a, b) => (b.importance || b.score || 0) - (a.importance || a.score || 0)).slice(0, 5)
-      const sum = sorted.reduce((acc, curr) => acc + (curr.importance || curr.score || 0.1), 0)
+      const sorted = [...list].sort((a, b) => (b.gain_importance || b.importance || b.score || 0) - (a.gain_importance || a.importance || a.score || 0)).slice(0, 5)
+      const sum = sorted.reduce((acc, curr) => acc + (curr.gain_importance || curr.importance || curr.score || 0.1), 0)
       return sorted.map(item => ({
         name: (item.feature || item.name || '').replace(/_/g, ' '),
-        pct: round((item.importance || item.score || 0.1) / (sum || 1) * 100, 1),
+        pct: round((item.gain_importance || item.importance || item.score || 0.1) / (sum || 1) * 100, 1),
       }))
     }
     return []
@@ -239,11 +264,12 @@ export default function ForecastPage() {
   }, [monthlyTrend, overallConf, evalAccuracy, cycleMonth])
 
   const deviationData = useMemo(() => {
-    if (evalDetail?.buckets) {
+    const buckets = fullEval.buckets || evalDetail?.buckets
+    if (buckets) {
       return [
-        { name: 'Within Threshold (<5%)', value: evalDetail.buckets.within_5 || 0, color: '#00b894' },
-        { name: 'Minor Deviation (5-15%)', value: evalDetail.buckets.minor_5_15 || 0, color: '#f59e0b' },
-        { name: 'Major Deviation (>15%)', value: evalDetail.buckets.major_gt_15 || 0, color: '#d63031' },
+        { name: 'Within Threshold (<5%)', value: buckets.within_5 || 0, color: '#00b894' },
+        { name: 'Minor Deviation (5-15%)', value: buckets.minor_5_15 || 0, color: '#f59e0b' },
+        { name: 'Major Deviation (>15%)', value: buckets.major_gt_15 || 0, color: '#d63031' },
       ]
     }
     if (comparisonRecords.length > 0) {
@@ -265,26 +291,22 @@ export default function ForecastPage() {
       { name: 'Minor Deviation (5-15%)', value: 0, color: '#f59e0b' },
       { name: 'Major Deviation (>15%)', value: 0, color: '#d63031' },
     ]
-  }, [evalDetail, comparisonRecords])
+  }, [fullEval, evalDetail, comparisonRecords])
 
   const agentAccuracyData = useMemo(() => {
     const agents = learnDetail?.agents || {}
-    const dScore = agents.demand?.score_on_period != null
-      ? round(agents.demand.score_on_period * 100, 1)
-      : (evalAccuracy != null ? parseFloat(evalAccuracy) : 0)
-    const sScore = agents.supplier?.score_on_period != null
-      ? round(agents.supplier.score_on_period * 100, 1)
-      : (evalF1 != null ? parseFloat(evalF1) : 0)
-    const lScore = agents.logistics?.score_on_period != null
-      ? round(agents.logistics.score_on_period * 100, 1)
-      : (evalF1 != null ? parseFloat(evalF1) : 0)
+    // score_on_period stores demand_mape (lower=better), not a 0-1 accuracy score
+    // Use evalAccuracy/evalF1 from evaluation instead
+    const dScore = evalAccuracy != null ? parseFloat(evalAccuracy) : 0
+    const sScore = evalF1 != null ? parseFloat(evalF1) : (overallConf != null ? round(overallConf * 100, 1) : 0)
+    const lScore = evalF1 != null ? parseFloat(evalF1) : (overallConf != null ? round(overallConf * 100, 1) : 0)
 
     return [
       { name: 'Demand Agent',    accuracy: dScore, color: 'var(--blue)' },
       { name: 'Supplier Agent',  accuracy: sScore, color: '#e67e22' },
       { name: 'Logistics Agent', accuracy: lScore, color: '#d63031' },
     ]
-  }, [learnDetail, evalAccuracy, evalF1])
+  }, [learnDetail, evalAccuracy, evalF1, overallConf])
 
   return (
     <div className="page active" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -443,10 +465,10 @@ export default function ForecastPage() {
                 <div className={styles.stepSummary}>{summary}</div>
 
                 {/* Step Actions */}
-                {isCurrent && (
+                {(isCurrent || isCompleted) && (
                   <div className={styles.stepAction} onClick={e => e.stopPropagation()}>
                     {/* Step 1 */}
-                    {st.step === 1 && (
+                    {st.step === 1 && isCurrent && (
                       <button
                         className="btn btn-primary btn-sm"
                         style={{ width: '100%' }}
@@ -465,7 +487,7 @@ export default function ForecastPage() {
                     )}
 
                     {/* Step 2 */}
-                    {st.step === 2 && (
+                    {st.step === 2 && isCurrent && (
                       <button
                         className="btn btn-primary btn-sm"
                         style={{ width: '100%' }}
@@ -479,9 +501,14 @@ export default function ForecastPage() {
                         <Upload size={11} /> Upload Actuals for {cycleMonth}
                       </button>
                     )}
+                    {st.step === 2 && isCompleted && (
+                      <div style={{ fontSize: 10, color: '#00b894', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}>
+                        ✅ {step2Detail?.rows?.toLocaleString() || 0} rows ingested
+                      </div>
+                    )}
 
                     {/* Step 3 */}
-                    {st.step === 3 && (
+                    {st.step === 3 && isCurrent && (
                       <button
                         className="btn btn-primary btn-sm"
                         style={{ width: '100%' }}
@@ -502,9 +529,36 @@ export default function ForecastPage() {
                           : <><CheckCircle size={11} /> Compare Actual vs Predicted</>}
                       </button>
                     )}
+                    {st.step === 3 && isCompleted && stepInfo(5)?.status === 'FAILED' && (
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        style={{ width: '100%' }}
+                        disabled={L.runStep.isPending}
+                        onClick={() => {
+                          L.runStep.mutate({ n: 3 }, {
+                            onSuccess: () => toast.success(`Evaluation re-run complete for ${cycleMonth}`),
+                            onError: (err) => toast.error(err.message || 'Evaluation failed'),
+                          })
+                        }}
+                      >
+                        <RefreshCw size={11} /> Re-run Evaluation
+                      </button>
+                    )}
 
                     {/* Step 4 */}
-                    {st.step === 4 && (
+                    {st.step === 4 && isCompleted && (
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        style={{ width: '100%' }}
+                        onClick={() => {
+                          try { localStorage.setItem('amasci_graph_focus', JSON.stringify({ mode: 'kg_update', layer: 'Combined', period: cycleMonth })) } catch {}
+                          navigateToPage('/graph')
+                        }}
+                      >
+                        <Network size={11} /> View in Knowledge Graph ➔
+                      </button>
+                    )}
+                    {st.step === 4 && isCurrent && (
                       <button
                         className="btn btn-primary btn-sm"
                         style={{ width: '100%' }}
@@ -534,7 +588,19 @@ export default function ForecastPage() {
                     )}
 
                     {/* Step 5 */}
-                    {st.step === 5 && (
+                    {st.step === 5 && isCompleted && (
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        style={{ width: '100%' }}
+                        onClick={() => {
+                          try { localStorage.setItem('amasci_rca_focus', JSON.stringify({ period: cycleMonth })) } catch {}
+                          navigateToPage('/risk')
+                        }}
+                      >
+                        <GitBranch size={11} /> View Root Cause Analysis ➔
+                      </button>
+                    )}
+                    {st.step === 5 && isCurrent && (
                       <button
                         className="btn btn-primary btn-sm"
                         style={{ width: '100%' }}
@@ -562,14 +628,38 @@ export default function ForecastPage() {
                     )}
 
                     {/* Step 6 */}
-                    {st.step === 6 && (
+                    {st.step === 6 && isCompleted && (
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        style={{ width: '100%' }}
+                        onClick={() => {
+                          try {
+                            localStorage.setItem('amasci_graph_focus', JSON.stringify({
+                              mode: 'tpke_evolution',
+                              layer: 'TPKE',
+                              period: cycleMonth,
+                              scrollTo: 'tpke-section',
+                              returnStep: 7,
+                              edges_created: tpkeDetail?.edges_created || 0,
+                              edges_strengthened: tpkeDetail?.edges_strengthened || 0,
+                              tpke_version: tpkeDetail?.tpke_version || '',
+                            }))
+                          } catch {}
+                          navigateToPage('/graph')
+                        }}
+                      >
+                        <Layers size={11} /> View TPKE Evolution ➔
+                      </button>
+                    )}
+                    {st.step === 6 && isCurrent && (
                       <button
                         className="btn btn-primary btn-sm"
                         style={{ width: '100%' }}
                         disabled={L.runStep.isPending}
                         onClick={() => {
                           L.runStep.mutate({ n: 6 }, {
-                            onSuccess: () => {
+                            onSuccess: (data) => {
+                              const detail = data?.detail || data || {}
                               try {
                                 localStorage.setItem('amasci_graph_focus', JSON.stringify({
                                   mode: 'tpke_evolution',
@@ -577,6 +667,9 @@ export default function ForecastPage() {
                                   period: cycleMonth,
                                   scrollTo: 'tpke-section',
                                   returnStep: 7,
+                                  edges_created: detail.edges_created || 0,
+                                  edges_strengthened: detail.edges_strengthened || 0,
+                                  tpke_version: detail.tpke_version || '',
                                 }))
                               } catch {}
                               toast.success(`TPKE edges evolved for ${cycleMonth}`)
@@ -593,7 +686,7 @@ export default function ForecastPage() {
                     )}
 
                     {/* Step 7 */}
-                    {st.step === 7 && (
+                    {st.step === 7 && isCurrent && (
                       <button
                         className="btn btn-primary btn-sm"
                         style={{ width: '100%' }}
@@ -612,7 +705,7 @@ export default function ForecastPage() {
                     )}
 
                     {/* Step 8 */}
-                    {st.step === 8 && (
+                    {st.step === 8 && isCurrent && (
                       L.state?.all_complete ? (
                         <div style={{ fontSize: '10px', color: '#00b894', fontWeight: 700, padding: '4px 0' }}>
                           ✅ All {available.length || 4} holdout periods complete
@@ -685,10 +778,12 @@ export default function ForecastPage() {
           <div className={styles.agentGrid}>
             {(() => {
               const cats = categoryForecasts
-              const totalDemand  = cats.reduce((s, c) => s + (c.predicted_demand || 0), 0)
-              const avgLateRisk  = cats.length > 0 ? cats.reduce((s, c) => s + (c.late_delivery_risk || 0), 0) / cats.length : 0
-              const avgShipDays  = cats.length > 0 ? cats.reduce((s, c) => s + (c.avg_shipping_days || 0), 0) / cats.length : 0
-              const topCat       = cats.length > 0 ? [...cats].sort((a, b) => (b.predicted_demand || 0) - (a.predicted_demand || 0))[0] : null
+              // Only show values when forecast.json exists for this specific period
+              const hasForecast = f.target_period === cycleMonth && cats.length > 0
+              const totalDemand  = hasForecast ? cats.reduce((s, c) => s + (c.predicted_demand || 0), 0) : null
+              const avgLateRisk  = hasForecast && cats.length > 0 ? cats.reduce((s, c) => s + (c.supplier_risk || c.late_delivery_risk || 0), 0) / cats.length : null
+              const avgShipDays  = hasForecast && cats.length > 0 ? cats.reduce((s, c) => s + (c.logistics_risk || c.avg_shipping_days || 0), 0) / cats.length : null
+              const topCat       = hasForecast && cats.length > 0 ? [...cats].sort((a, b) => (b.predicted_demand || 0) - (a.predicted_demand || 0))[0] : null
 
               const actualTotalDemand = comparisonRecords.reduce((s, r) => s + (r.actual || 0), 0)
               const demandAgents = learnDetail?.agents?.demand
@@ -706,7 +801,7 @@ export default function ForecastPage() {
                       </span>
                     </div>
                     <div className={styles.agentPredVal}>
-                      <span>{cats.length > 0 ? `${totalDemand.toLocaleString()} Units` : '—'}</span>
+                      <span>{totalDemand != null ? `${totalDemand.toLocaleString(undefined, {maximumFractionDigits:0})} Units` : '—'}</span>
                     </div>
                     {comparisonRecords.length > 0 && (
                       <div style={{ fontSize: '10px', display: 'flex', gap: 8, marginBottom: 2 }}>
@@ -717,7 +812,7 @@ export default function ForecastPage() {
                       </div>
                     )}
                     <div style={{ fontSize: '10px', color: '#00b894', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                      <ArrowUpRight size={12} /> Forecast Period: {cycleMonth} · {cats.length} categories
+                      <ArrowUpRight size={12} /> Forecast Period: {cycleMonth} · {hasForecast ? cats.length : '—'} categories
                     </div>
                     <div style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--ts)', marginTop: '4px' }}>Supporting Features:</div>
                     <div className={styles.featureList}>
@@ -743,7 +838,7 @@ export default function ForecastPage() {
                       </span>
                     </div>
                     <div className={styles.agentPredVal} style={{ color: '#e67e22' }}>
-                      <span>{cats.length > 0 ? `${(avgLateRisk * 100).toFixed(1)}% Risk` : '—'}</span>
+                      <span>{avgLateRisk != null ? `${(avgLateRisk * 100).toFixed(1)}% Risk` : '—'}</span>
                     </div>
                     <div style={{ fontSize: '10px', color: '#e67e22', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}>
                       <ArrowUpRight size={12} /> Late Delivery Risk · {cycleMonth}
@@ -758,7 +853,7 @@ export default function ForecastPage() {
                       )) : <div style={{ fontSize: 10, color: 'var(--tm)' }}>Features loading from model registry…</div>}
                     </div>
                     <div style={{ fontSize: '9.5px', color: 'var(--tm)', borderTop: '1px solid var(--b)', paddingTop: '6px' }}>
-                      {cats.length > 0 ? `Highest Corridor: ${[...cats].sort((a,b)=>(b.late_delivery_risk||0)-(a.late_delivery_risk||0))[0]?.category || '—'}` : `Evaluated for ${cycleMonth}`}
+                      {hasForecast && cats.length > 0 ? `Highest Corridor: ${[...cats].sort((a,b)=>((b.supplier_risk||b.late_delivery_risk||0)-(a.supplier_risk||a.late_delivery_risk||0)))[0]?.category || '—'}` : `Evaluated for ${cycleMonth}`}
                       {supplierAgents?.score_on_period != null && ` · Agent Score: ${(supplierAgents.score_on_period * 100).toFixed(1)}%`}
                     </div>
                   </div>
@@ -772,10 +867,10 @@ export default function ForecastPage() {
                       </span>
                     </div>
                     <div className={styles.agentPredVal} style={{ color: '#d63031' }}>
-                      <span>{cats.length > 0 ? `${avgShipDays.toFixed(2)}d Delay` : '—'}</span>
+                      <span>{avgShipDays != null ? `${(avgShipDays * 100).toFixed(1)}% Risk` : '—'}</span>
                     </div>
                     <div style={{ fontSize: '10px', color: '#d63031', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                      <ArrowUpRight size={12} /> Avg Shipping Delay · {cycleMonth}
+                      <ArrowUpRight size={12} /> Logistics Risk · {cycleMonth}
                     </div>
                     <div style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--ts)', marginTop: '4px' }}>Supporting Features:</div>
                     <div className={styles.featureList}>
@@ -804,15 +899,16 @@ export default function ForecastPage() {
             </div>
             {(() => {
               const cats = categoryForecasts
-              const totalDemand = cats.reduce((s, c) => s + (c.predicted_demand || 0), 0)
-              const avgLateRisk = cats.length > 0 ? (cats.reduce((s, c) => s + (c.late_delivery_risk || 0), 0) / cats.length * 100).toFixed(1) : '—'
-              const avgShipDays = cats.length > 0 ? (cats.reduce((s, c) => s + (c.avg_shipping_days || 0), 0) / cats.length).toFixed(2) : '—'
+              const hasForecast = f.target_period === cycleMonth && cats.length > 0
+              const totalDemand = hasForecast ? cats.reduce((s, c) => s + (c.predicted_demand || 0), 0) : null
+              const avgLateRisk = hasForecast && cats.length > 0 ? (cats.reduce((s, c) => s + (c.supplier_risk || c.late_delivery_risk || 0), 0) / cats.length * 100).toFixed(1) : '—'
+              const avgShipDays = hasForecast && cats.length > 0 ? (cats.reduce((s, c) => s + (c.logistics_risk || c.avg_shipping_days || 0), 0) / cats.length).toFixed(2) : '—'
               return (
                 <div className={styles.flowContainer}>
                   <div className={styles.flowNode}>
                     <Users size={16} style={{ color: 'var(--blue)' }} />
                     <span style={{ fontSize: '11px', fontWeight: 800, color: 'var(--tp)' }}>Demand Agent</span>
-                    <span style={{ fontSize: '9px', color: 'var(--tm)' }}>Forecast: {cats.length > 0 ? `${totalDemand.toLocaleString()} units` : '—'}</span>
+                    <span style={{ fontSize: '9px', color: 'var(--tm)' }}>Forecast: {totalDemand != null ? `${totalDemand.toLocaleString(undefined, {maximumFractionDigits:0})} units` : '—'}</span>
                   </div>
                   <span className={styles.flowArrow}>➔</span>
                   <div className={styles.flowNode}>
@@ -1028,7 +1124,7 @@ export default function ForecastPage() {
 
             <div className={styles.actionList}>
               {(() => {
-                const worst = evalDetail?.worst_deviation
+                const worst = fullEval.worst_deviation || evalDetail?.worst_deviation
                 return (
                   <>
                     <div className={styles.actionItem}>
@@ -1071,6 +1167,11 @@ export default function ForecastPage() {
               {cycleStep === 2 && (
                 <span style={{ marginLeft: 'auto', fontSize: '10px', background: '#dbeafe', color: '#1d4ed8', padding: '2px 8px', borderRadius: 8, fontWeight: 700 }}>
                   ← Step 2 Active · Upload actuals for {cycleMonth}
+                </span>
+              )}
+              {cycleStep > 2 && stepInfo(2)?.status === 'COMPLETED' && (
+                <span style={{ marginLeft: 'auto', fontSize: '10px', background: '#d1fae5', color: '#065f46', padding: '2px 8px', borderRadius: 8, fontWeight: 700 }}>
+                  ✅ Step 2 Complete · {stepInfo(2)?.detail?.rows?.toLocaleString() || 0} rows ingested
                 </span>
               )}
             </div>
@@ -1131,8 +1232,8 @@ export default function ForecastPage() {
             {comparisonRecords.length > 0 ? comparisonRecords.slice(0, 12).map((rec, idx) => (
               <div key={idx} className={styles.errorDiagnosticCard}>
                 <div style={{ fontSize: '12px', fontWeight: 800, color: 'var(--tp)' }}>{rec.category} ({rec.region})</div>
-                <div style={{ fontSize: '10.5px', color: 'var(--ts)' }}>Predicted: <strong>{rec.predicted?.toLocaleString()} units</strong></div>
-                <div style={{ fontSize: '10.5px', color: 'var(--ts)' }}>Actual: <strong style={{ color: '#00b894' }}>{rec.actual?.toLocaleString()} units</strong></div>
+                <div style={{ fontSize: '10.5px', color: 'var(--ts)' }}>Predicted: <strong>{rec.predicted != null ? Math.round(rec.predicted).toLocaleString() : '—'} units</strong></div>
+                <div style={{ fontSize: '10.5px', color: 'var(--ts)' }}>Actual: <strong style={{ color: '#00b894' }}>{rec.actual != null ? Math.round(rec.actual).toLocaleString() : '—'} units</strong></div>
                 <div style={{ fontSize: '11px', fontWeight: 800, color: (rec.deviation_pct ?? 0) >= 0 ? '#d63031' : '#00b894' }}>
                   Deviation: {(rec.deviation_pct ?? 0) >= 0 ? '+' : ''}{rec.deviation_pct?.toFixed(1)}%
                 </div>
@@ -1183,7 +1284,7 @@ export default function ForecastPage() {
                 <div style={{ width: '50%', height: '100%' }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
-                      <Pie data={deviationData} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
+                      <Pie data={deviationData.filter(d => d.value > 0)} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
                         {deviationData.map((entry, index) => (
                           <Cell key={`cell-${index}`} fill={entry.color} />
                         ))}

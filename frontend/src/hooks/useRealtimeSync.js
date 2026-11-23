@@ -29,8 +29,9 @@ export function useRealtimeSync() {
       }
       ws.onerror = () => {}
       ws.onclose = () => {
+        if (destroyed) return
         setIsConnected(false)
-        if (!destroyed && attempts < 2) reconnectTimeout = setTimeout(connect, 5000)
+        if (attempts < 2) reconnectTimeout = setTimeout(connect, 5000)
       }
     }
 

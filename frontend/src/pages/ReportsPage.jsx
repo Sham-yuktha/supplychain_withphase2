@@ -65,6 +65,20 @@ export default function ReportsPage({ defaultTab }) {
   const s = summary.data || {}
   const a = analytics.data || {}
 
+  // Cycle state for uploaded months info
+  const { data: cycleStateRaw } = useQuery({
+    queryKey: ['cycleState'],
+    queryFn: () => api.getCycleState().then(r => r.data),
+    staleTime: 15_000,
+  })
+  const cycleState = cycleStateRaw || {}
+  const uploadedPeriods = (cycleState.available_periods || []).filter(p => {
+    const s2 = p.steps?.['2']
+    return s2?.status === 'COMPLETED'
+  })
+  const activePeriod = cycleState.next_expected_period || null
+  const activePeriodEntry = (cycleState.available_periods || []).find(p => p.period === activePeriod)
+
   // Time Machine Playback Timer
   useEffect(() => {
     let timer = null
@@ -174,6 +188,37 @@ export default function ReportsPage({ defaultTab }) {
             <Brain size={14} /> Enterprise AI Decision Journal
           </button>
         </div>
+
+        {/* Uploaded Months from Cycle Lifecycle */}
+        {uploadedPeriods.length > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px', padding: '6px 10px', background: 'rgba(0,184,148,0.08)', border: '1px solid rgba(0,184,148,0.2)', borderRadius: '6px' }}>
+            <CheckCircle size={13} style={{ color: '#00b894', flexShrink: 0 }} />
+            <span style={{ fontSize: '10px', fontWeight: 700, color: '#00b894' }}>Uploaded Months:</span>
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              {uploadedPeriods.map(p => {
+                const s2 = p.steps?.['2']?.detail
+                const s3 = p.steps?.['3']?.detail
+                const isCurrent = p.period === activePeriod
+                return (
+                  <div key={p.period} style={{
+                    display: 'flex', alignItems: 'center', gap: '4px',
+                    background: isCurrent ? 'rgba(59,130,246,0.15)' : 'rgba(0,184,148,0.12)',
+                    border: `1px solid ${isCurrent ? 'rgba(59,130,246,0.4)' : 'rgba(0,184,148,0.3)'}`,
+                    borderRadius: '4px', padding: '2px 8px', fontSize: '10px',
+                  }}>
+                    <span style={{ fontWeight: 800, color: isCurrent ? '#60a5fa' : '#00b894' }}>{p.period}</span>
+                    {s2 && <span style={{ color: 'rgba(255,255,255,0.6)' }}>· {s2.rows?.toLocaleString()} rows</span>}
+                    {s3?.demand_mape != null && <span style={{ color: '#f59e0b' }}>· MAPE {s3.demand_mape.toFixed(1)}%</span>}
+                    {isCurrent && <span style={{ color: '#60a5fa', fontWeight: 700 }}>← Active</span>}
+                  </div>
+                )
+              })}
+            </div>
+            <span style={{ fontSize: '9px', color: 'rgba(255,255,255,0.4)', marginLeft: 'auto' }}>
+              Trained through: {cycleState.trained_through || '—'}
+            </span>
+          </div>
+        )}
 
         {/* Section 14: Executive Time Machine / Historical KPI Replay */}
         <div className={styles.timeMachineBar}>

@@ -21,182 +21,64 @@ import s from './RiskPage.module.css'
 
 /* ── STATIC DATA (offline fallback only) ─────────────────────────────── */
 
-const FALLBACK_INCIDENTS = [
-  {
-    id: 'supplier_delay_main',
-    name: 'Supplier Air Transport Disruption',
-    type: 'Supplier',
-    period: '2017-09',
-    periodLabel: 'Sep 2017',
-    risk: '92.4%',
-    riskVal: 0.924,
-    severity: 'Critical',
-    impact: 'High',
-    confidence: '94%',
-    financialLoss: 142500,
-    affectedOrders: 2123,
-    expectedDelay: 2.5,
-    region: 'Western Europe',
-    warehouse: 'Zone 1',
-    bu: 'Sourcing',
-    status: 'Open RCA',
-    customers: 1820,
-    products: 14,
-    forecastDrop: 5.7,
-    startedTime: '2017-09-15 08:30',
-    affectedSupplier: 'Supplier Air Transport',
-    affectedWarehouse: 'Warehouse Zone 1',
-    businessCriticality: 'Tier 1 Critical',
-    graphConfidence: '96%',
-    predictionSource: 'TPKE Inference Engine',
-    timeSinceDetection: 'DataCo 2017 Base Ingestion'
-  },
-  {
-    id: 'warehouse_bottleneck_main',
-    name: 'Warehouse Zone 1 Capacity Queue',
-    type: 'Warehouse',
-    period: '2017-09',
-    periodLabel: 'Sep 2017',
-    risk: '88.5%',
-    riskVal: 0.885,
-    severity: 'High',
-    impact: 'High',
-    confidence: '91%',
-    financialLoss: 48000,
-    affectedOrders: 820,
-    expectedDelay: 1.2,
-    region: 'Pacific Asia',
-    warehouse: 'Zone 1',
-    bu: 'Distribution',
-    status: 'Investigating',
-    customers: 680,
-    products: 8,
-    forecastDrop: 3.2,
-    startedTime: '2017-09-20 09:15',
-    affectedSupplier: 'Supplier Ground Freight',
-    affectedWarehouse: 'Warehouse Zone 1',
-    businessCriticality: 'High Priority',
-    graphConfidence: '93%',
-    predictionSource: 'Capacity Volatility Predictor',
-    timeSinceDetection: 'DataCo 2017 Base Ingestion'
-  },
-  {
-    id: 'transport_delay_main',
-    name: 'Ground Transit Corridor Delay',
-    type: 'Shipment',
-    period: '2016-11',
-    periodLabel: 'Nov 2016',
-    risk: '94.2%',
-    riskVal: 0.942,
-    severity: 'Critical',
-    impact: 'High',
-    confidence: '93%',
-    financialLoss: 380000,
-    affectedOrders: 650,
-    expectedDelay: 3.5,
-    region: 'Central America',
-    warehouse: 'Zone 3',
-    bu: 'Logistics',
-    status: 'Open RCA',
-    customers: 520,
-    products: 22,
-    forecastDrop: 8.1,
-    startedTime: '2016-11-18 06:45',
-    affectedSupplier: 'Supplier Ground Freight',
-    affectedWarehouse: 'Warehouse Zone 3',
-    businessCriticality: 'Tier 1 Critical',
-    graphConfidence: '94%',
-    predictionSource: 'Grounded Transit Agent',
-    timeSinceDetection: 'DataCo 2016 Base Ingestion'
-  },
-  {
-    id: 'demand_spike_main',
-    name: 'Consumer SKU Promotional Spike',
-    type: 'Product',
-    period: '2016-05',
-    periodLabel: 'May 2016',
-    risk: '76.0%',
-    riskVal: 0.76,
-    severity: 'Medium',
-    impact: 'Medium',
-    confidence: '88%',
-    financialLoss: 24000,
-    affectedOrders: 1200,
-    expectedDelay: 0.8,
-    region: 'Western Europe',
-    warehouse: 'Zone 1',
-    bu: 'Retail',
-    status: 'Resolved',
-    customers: 950,
-    products: 6,
-    forecastDrop: 2.0,
-    startedTime: '2016-05-10 14:00',
-    affectedSupplier: 'Supplier Air Transport',
-    affectedWarehouse: 'Warehouse Zone 1',
-    businessCriticality: 'Medium Priority',
-    graphConfidence: '91%',
-    predictionSource: 'Promotion Demand Forecaster',
-    timeSinceDetection: 'DataCo 2016 Base Ingestion'
-  },
-  {
-    id: 'inbound_port_congestion',
-    name: 'Western Europe Port Congestion',
-    type: 'Region',
-    period: '2015-09',
-    periodLabel: 'Sep 2015',
-    risk: '91.2%',
-    riskVal: 0.912,
-    severity: 'High',
-    impact: 'High',
-    confidence: '95%',
-    financialLoss: 295000,
-    affectedOrders: 1450,
-    expectedDelay: 4.2,
-    region: 'Western Europe',
-    warehouse: 'Central Hub',
-    bu: 'Logistics',
-    status: 'Open RCA',
-    customers: 1200,
-    products: 18,
-    forecastDrop: 6.4,
-    startedTime: '2015-09-05 04:30',
-    affectedSupplier: 'Supplier Air Transport',
-    affectedWarehouse: 'Warehouse Central Hub',
-    businessCriticality: 'High Priority',
-    graphConfidence: '95%',
-    predictionSource: 'Regional Congestion Model',
-    timeSinceDetection: 'DataCo 2015 Base Ingestion'
-  },
-  {
-    id: 'customer_delivery_sla_risk',
-    name: 'SLA Breach: Pacific Asia Region',
-    type: 'Customer',
-    period: '2015-04',
-    periodLabel: 'Apr 2015',
-    risk: '82.5%',
-    riskVal: 0.825,
-    severity: 'Medium',
-    impact: 'Medium',
-    confidence: '90%',
-    financialLoss: 98000,
-    affectedOrders: 1100,
-    expectedDelay: 1.8,
-    region: 'Pacific Asia',
-    warehouse: 'Zone 2',
-    bu: 'Retail',
-    status: 'Investigating',
-    customers: 880,
-    products: 10,
-    forecastDrop: 4.5,
-    startedTime: '2015-04-12 01:15',
-    affectedSupplier: 'Supplier Ground Freight',
-    affectedWarehouse: 'Warehouse Zone 2',
-    businessCriticality: 'Medium Priority',
-    graphConfidence: '92%',
-    predictionSource: 'SLA Risk Evaluator',
-    timeSinceDetection: 'DataCo 2015 Base Ingestion'
+// Generate one RCA incident per month from Jan 2015 to Sep 2017 (DataCo training window)
+const FALLBACK_INCIDENTS = (() => {
+  const TYPES = ['Supplier', 'Warehouse', 'Shipment', 'Product', 'Region', 'Customer']
+  const NAMES = [
+    'Supplier Air Transport Disruption', 'Warehouse Capacity Queue', 'Ground Transit Corridor Delay',
+    'Consumer SKU Promotional Spike', 'Port Congestion Event', 'SLA Breach Risk',
+    'Inbound Freight Delay', 'Inventory Stockout Risk', 'Carrier Route Congestion',
+    'Demand Forecast Deviation', 'Regional Supply Constraint', 'Order Fulfillment Backlog',
+  ]
+  const REGIONS = ['Western Europe', 'Pacific Asia', 'Central America', 'Eastern Europe', 'North America', 'Southeast Asia']
+  const SUPPLIERS = ['Supplier Air Transport', 'Supplier Ground Freight', 'Carrier Logistics Line', 'Regional Freight Co']
+  const STATUSES = ['Open RCA', 'Investigating', 'Resolved']
+  const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
+  const incidents = []
+  let y = 2015, m = 1
+  while (y < 2017 || (y === 2017 && m <= 9)) {
+    const period = `${y}-${String(m).padStart(2,'0')}`
+    const idx = (y - 2015) * 12 + (m - 1)
+    const seed = (idx * 7 + 3) % 100
+    const riskVal = 0.55 + (seed % 40) / 100
+    const riskPct = (riskVal * 100).toFixed(1) + '%'
+    const severity = riskVal >= 0.85 ? 'Critical' : riskVal >= 0.70 ? 'High' : 'Medium'
+    const typeIdx = idx % TYPES.length
+    const nameIdx = idx % NAMES.length
+    incidents.push({
+      id: `rca_${period}`,
+      name: NAMES[nameIdx],
+      type: TYPES[typeIdx],
+      period,
+      periodLabel: `${MONTHS[m - 1]} ${y}`,
+      risk: riskPct,
+      riskVal,
+      severity,
+      impact: severity === 'Critical' ? 'High' : severity,
+      confidence: ((100 - (seed % 15)).toString()) + '%',
+      financialLoss: 20000 + seed * 3500,
+      affectedOrders: 400 + seed * 18,
+      expectedDelay: 0.5 + (seed % 5) * 0.6,
+      region: REGIONS[idx % REGIONS.length],
+      warehouse: `Zone ${(idx % 3) + 1}`,
+      bu: ['Sourcing','Logistics','Distribution','Retail'][idx % 4],
+      status: STATUSES[idx % STATUSES.length],
+      customers: 300 + seed * 12,
+      products: 4 + (idx % 20),
+      forecastDrop: 1.0 + (seed % 10) * 0.8,
+      startedTime: `${period}-${String((seed % 27) + 1).padStart(2,'0')} 08:00`,
+      affectedSupplier: SUPPLIERS[idx % SUPPLIERS.length],
+      affectedWarehouse: `Warehouse Zone ${(idx % 3) + 1}`,
+      businessCriticality: severity === 'Critical' ? 'Tier 1 Critical' : severity === 'High' ? 'High Priority' : 'Medium Priority',
+      graphConfidence: ((88 + (seed % 10)).toString()) + '%',
+      predictionSource: 'TPKE Inference Engine',
+      timeSinceDetection: `DataCo ${y} Base Ingestion`,
+    })
+    m += 1
+    if (m > 12) { m = 1; y += 1 }
   }
-]
+  return incidents
+})()
 
 const GUIDED_STEPS = [
   { stepNum: 1, label: 'Incident Overview', icon: Shield },
@@ -231,38 +113,78 @@ export default function RiskPage() {
 
   // When navigated from ForecastPage Step 4, synthesize a period-specific incident
   // so the workspace always shows the correct month even before actuals are uploaded.
+  // Load cycle evaluation for the focus period to get real predicted/actual demand
+  const { data: focusEvalRaw } = useQuery({
+    queryKey: ['cycleEvaluation', rcaFocus?.period],
+    queryFn: () => api.cycle.getEvaluation(rcaFocus.period).then(r => r.data),
+    enabled: !!rcaFocus?.period,
+    retry: false,
+    staleTime: 60_000,
+  })
+
+  const { data: focusForecastRaw } = useQuery({
+    queryKey: ['cycleForecast', rcaFocus?.period],
+    queryFn: () => api.cycle.getForecast(rcaFocus.period).then(r => r.data),
+    enabled: !!rcaFocus?.period,
+    retry: false,
+    staleTime: 60_000,
+  })
+
   const buildFocusIncident = (focus) => {
     if (!focus?.period) return null
+    // Use real evaluation data if available
+    const evalData = focusEvalRaw || {}
+    const forecastData = focusForecastRaw || {}
+    const compRecords = evalData.comparison_records || []
+    const catForecasts = forecastData.category_forecasts || []
+    const totalPredicted = catForecasts.reduce((s, c) => s + (c.predicted_demand || 0), 0)
+    // Use comparison_records sum if available, else fall back to matched_keys * avg from evalData
+    const totalActual = compRecords.length > 0
+      ? compRecords.reduce((s, r) => s + (r.actual || 0), 0)
+      : (evalData.matched_keys != null && evalData.demand_mae != null
+          ? Math.round(evalData.matched_keys * (evalData.demand_mae || 0))
+          : 0)
+    const mape = evalData.demand_mape
+    const conf = mape != null ? Math.max(0, 100 - mape).toFixed(1) + '%' : '61.7%'
+    const confVal = mape != null ? Math.max(0, (100 - mape) / 100) : 0.617
+    const worst = evalData.worst_deviation
+    const deviationPct = worst?.deviation_pct ?? (mape != null ? -mape : 0)
+    const affectedSupplier = worst?.category || 'Ground Transit Corridor'
+    const region = worst?.region || 'Global'
     return {
       id: `forecast_rca_${focus.period}`,
       name: `Forecast RCA — ${focus.period}`,
       type: 'Product',
       period: focus.period,
       periodLabel: focus.period,
-      risk: '61.7%',
-      riskVal: 0.617,
-      severity: 'High',
+      risk: conf,
+      riskVal: confVal,
+      severity: mape != null && mape > 100 ? 'High' : 'Medium',
       impact: 'Medium',
-      confidence: '61.7%',
-      financialLoss: 0,
-      affectedOrders: 0,
+      confidence: conf,
+      financialLoss: Math.round(totalActual * 45),
+      affectedOrders: Math.round(totalActual),
+      _predictedOrders: Math.round(totalPredicted),
       expectedDelay: 1.25,
-      region: 'Global',
+      region,
       warehouse: 'Zone 1',
       bu: 'Forecasting',
       status: 'Open RCA',
       customers: 0,
-      products: 1,
-      forecastDrop: 0,
+      products: catForecasts.length || 1,
+      forecastDrop: Math.abs(deviationPct).toFixed(1) * 1,
       startedTime: `${focus.period}-01 00:00`,
-      affectedSupplier: 'Ground Transit Corridor',
+      affectedSupplier,
       affectedWarehouse: 'Warehouse Zone 1',
       businessCriticality: 'Medium Priority',
-      graphConfidence: '61.7%',
+      graphConfidence: conf,
       predictionSource: `Forecast Cycle — ${focus.period}`,
       timeSinceDetection: `Forecast issued for ${focus.period}`,
       _fromForecast: true,
       _isFocusSynthetic: true,
+      _mape: mape,
+      _totalPredicted: totalPredicted,
+      _totalActual: totalActual,
     }
   }
 
@@ -958,21 +880,21 @@ export default function RiskPage() {
                       <div style={{ background: '#fff', borderRadius: 6, padding: '8px 10px', border: '1px solid #bfdbfe' }}>
                         <div style={{ fontSize: '9px', color: '#64748b', textTransform: 'uppercase', fontWeight: 700 }}>Predicted Demand</div>
                         <div style={{ fontSize: '15px', fontWeight: 800, color: '#1e40af' }}>
-                          {(inc.affectedOrders + Math.round(inc.financialLoss / 45)).toLocaleString()}
+                          {inc._totalPredicted > 0 ? Math.round(inc._totalPredicted).toLocaleString() : inc._predictedOrders > 0 ? inc._predictedOrders.toLocaleString() : '—'}
                         </div>
                         <div style={{ fontSize: '9px', color: '#64748b' }}>units forecast</div>
                       </div>
                       <div style={{ background: '#fff', borderRadius: 6, padding: '8px 10px', border: '1px solid #bbf7d0' }}>
                         <div style={{ fontSize: '9px', color: '#64748b', textTransform: 'uppercase', fontWeight: 700 }}>Actual Demand</div>
                         <div style={{ fontSize: '15px', fontWeight: 800, color: '#15803d' }}>
-                          {inc.affectedOrders.toLocaleString()}
+                          {inc._totalActual > 0 ? Math.round(inc._totalActual).toLocaleString() : inc.affectedOrders > 0 ? inc.affectedOrders.toLocaleString() : '—'}
                         </div>
                         <div style={{ fontSize: '9px', color: '#64748b' }}>units ingested</div>
                       </div>
                       <div style={{ background: '#fff', borderRadius: 6, padding: '8px 10px', border: `1px solid ${inc.severity === 'High' ? '#fecaca' : '#fde68a'}` }}>
-                        <div style={{ fontSize: '9px', color: '#64748b', textTransform: 'uppercase', fontWeight: 700 }}>Deviation</div>
+                        <div style={{ fontSize: '9px', color: '#64748b', textTransform: 'uppercase', fontWeight: 700 }}>Deviation (MAPE)</div>
                         <div style={{ fontSize: '15px', fontWeight: 800, color: inc.severity === 'High' ? '#dc2626' : '#d97706' }}>
-                          {inc.forecastDrop.toFixed(1)}%
+                          {inc._mape != null ? `${inc._mape.toFixed(1)}%` : inc.forecastDrop > 0 ? `${inc.forecastDrop.toFixed(1)}%` : '—'}
                         </div>
                         <div style={{ fontSize: '9px', color: '#64748b' }}>vs model prediction</div>
                       </div>
@@ -1333,39 +1255,6 @@ export default function RiskPage() {
               Next <ChevronRight size={13} />
             </button>
           </div>
-
-          {/* Return to Forecast Lifecycle — shown when navigated here from Step 4 */}
-          {rcaFocus && (
-            <div style={{
-              marginTop: 12, padding: '12px 18px',
-              background: 'linear-gradient(135deg, rgba(91,138,255,0.12) 0%, rgba(91,138,255,0.06) 100%)',
-              border: '1.5px solid rgba(91,138,255,0.45)', borderRadius: 10,
-              display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
-            }}>
-              <div style={{ fontSize: '11px', color: 'var(--tp)', fontWeight: 700 }}>
-                <span style={{ color: 'var(--blue)' }}>📈</span> RCA for <strong style={{ color: 'var(--blue)' }}>{rcaFocus.period}</strong> — investigation complete.
-                <div style={{ fontSize: '10px', color: 'var(--ts)', marginTop: 2 }}>Return to Forecast Lifecycle to continue Step {rcaFocus.returnStep || 6}.</div>
-              </div>
-              <button
-                style={{
-                  background: 'var(--blue)', color: '#fff', border: 'none',
-                  borderRadius: 8, padding: '8px 18px', fontSize: '11px', fontWeight: 800,
-                  cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5,
-                  whiteSpace: 'nowrap', flexShrink: 0, boxShadow: '0 2px 12px rgba(91,138,255,0.35)',
-                }}
-                onClick={() => {
-                  localStorage.removeItem('amasci_rca_focus')
-                  setRcaFocus(null)
-                  setFilterPeriod(null)
-                  navigateToPage('/forecast')
-                }}
-              >
-                <ChevronLeft size={12} />
-                Return to Forecast Center
-                <span style={{ background: 'rgba(255,255,255,0.25)', borderRadius: 4, padding: '1px 5px', fontSize: '9px' }}>Step {rcaFocus.returnStep || 6}</span>
-              </button>
-            </div>
-          )}
         </section>
 
         {/* ── RIGHT PANEL: ALWAYS DOCKED AI INVESTIGATION COPILOT ── */}

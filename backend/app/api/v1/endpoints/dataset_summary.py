@@ -672,6 +672,11 @@ def _compute_auto_forecast(target_period: str | None = None) -> dict:
                     rows_per_period = g.groupby("_period_str").size().mean()
                     _expected_rows[(c, r)] = float(rows_per_period)
 
+        # Load actuals parquet for target_period if available — use its group sizes for scaling
+        # NOTE: Do NOT use actuals group sizes for scaling — that would make predicted ≈ actual
+        # and produce 0% deviation in evaluation. Forecast must be template-only.
+        _actuals_group_sizes: dict[tuple, int] = {}
+
         for (cat, region), grp in template.groupby(["Category Name", "Order Region"]):
             if len(grp) < 3:
                 continue
@@ -679,8 +684,6 @@ def _compute_auto_forecast(target_period: str | None = None) -> dict:
             row_result = {"category": cat, "region": region, "order_count": len(grp)}
 
             # Demand: predict mean per-row quantity, then scale by expected row count.
-            # This decouples the forecast from template density so it matches the
-            # actual upload volume rather than the (much larger) training group size.
             demand_model = active_models.get(IntelligenceType.DEMAND)
             demand_feats = active_features.get(IntelligenceType.DEMAND, [])
             if demand_model is not None and demand_feats:
@@ -695,17 +698,11 @@ def _compute_auto_forecast(target_period: str | None = None) -> dict:
                                 X_grp[col] = X_grp[col].fillna(med if med is not None else X_grp[col].median())
                     preds_demand = demand_model.predict(X_grp)
                     mean_per_row = float(np.mean(preds_demand))
-                    expected_rows = _expected_rows.get((cat, region))
-                    if expected_rows is not None:
-                        predicted_demand_val = mean_per_row * expected_rows
-                        # Cap at 10x the historical mean per-row quantity * expected_rows
-                        # (was 5x which was too tight for high-volume category/region pairs)
-                        hist_mean = float(grp["Order Item Quantity"].mean()) if "Order Item Quantity" in grp.columns else 2.0
-                        predicted_demand_val = float(np.clip(predicted_demand_val, 0, hist_mean * expected_rows * 10))
-                    else:
-                        # No scaling map entry — return per-row prediction, mark expected_rows null
-                        predicted_demand_val = mean_per_row
-                        row_result["expected_rows"] = None
+                    # Scale by actual holdout group size if available, else template group size
+                    scale_rows = _actuals_group_sizes.get((cat, region), len(grp))
+                    predicted_demand_val = mean_per_row * scale_rows
+                    hist_mean = float(grp["Order Item Quantity"].mean()) if "Order Item Quantity" in grp.columns else 2.0
+                    predicted_demand_val = float(np.clip(predicted_demand_val, 0, hist_mean * max(scale_rows, len(grp)) * 10))
                 except Exception:
                     predicted_demand_val = None
             else:

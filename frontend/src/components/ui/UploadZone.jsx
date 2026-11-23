@@ -7,10 +7,10 @@ export default function UploadZone({ onFile, accept = '.csv', hint, hasFile, fil
 
   const handle = (file) => { if (file && onFile) onFile(file) }
 
-  const onDrop = (e) => { e.preventDefault(); setDrag(false); handle(e.dataTransfer.files[0]) }
+  const onDrop = (e) => { e.preventDefault(); setDrag(false); if (!disabled) handle(e.dataTransfer.files[0]) }
   const onDragOver = (e) => { e.preventDefault(); setDrag(true) }
   const onDragLeave = () => setDrag(false)
-  const onChange = (e) => { handle(e.target.files[0]); e.target.value = '' }
+  const onChange = (e) => { if (!disabled) { handle(e.target.files[0]); e.target.value = '' } }
 
   if (hasFile && fileName) {
     return (

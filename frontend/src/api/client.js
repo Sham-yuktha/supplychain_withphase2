@@ -176,12 +176,14 @@ export const api = {
     state:       ()            => http.get('/api/v1/cycle/state'),
     forecast:    (p)           => http.post(`/api/v1/cycle/${p}/forecast`),
     getForecast: (p)           => http.get(`/api/v1/cycle/${p}/forecast`),
-    actuals:     (p, file)     => { const fd = new FormData(); fd.append('file', file); return http.post(`/api/v1/cycle/${p}/actuals`, fd) },
+    actuals:     (p, file)     => { const fd = new FormData(); fd.append('file', file); return multipart(`/api/v1/cycle/${p}/actuals`, fd) },
     evaluate:    (p)           => http.post(`/api/v1/cycle/${p}/evaluate`),
+    getEvaluation:(p)           => http.get(`/api/v1/cycle/${p}/evaluation`),
     graphUpdate: (p)           => http.post(`/api/v1/cycle/${p}/graph-update`),
     rca:         (p)           => http.post(`/api/v1/cycle/${p}/rca`),
     getRca:      (p)           => http.get(`/api/v1/cycle/${p}/rca`),
     tpke:        (p)           => http.post(`/api/v1/cycle/${p}/tpke`),
+    getTpke:     (p)           => http.get(`/api/v1/cycle/${p}/tpke`),
     learn:       (p)           => http.post(`/api/v1/cycle/${p}/learn`),
     close:       (p)           => http.post(`/api/v1/cycle/${p}/close`),
     reset:       ()            => http.post('/api/v1/cycle/reset?confirm=true'),
@@ -199,9 +201,20 @@ export const api = {
 // WebSocket: mounted at /api/v1/ws
 const WS_BASE = BASE.replace(/^http/, 'ws').replace(/\/api\/v1$/, '')
 export function createWebSocket(onMessage, onClose) {
-  const ws = new WebSocket(`${WS_BASE}/api/v1/ws`)
-  ws.onmessage = (e) => { try { onMessage(JSON.parse(e.data)) } catch {} }
-  ws.onclose   = onClose || (() => {})
-  ws.onerror   = () => ws.close()
-  return ws
+  let ws
+  let closed = false
+  const connect = () => {
+    if (closed) return
+    try {
+      ws = new WebSocket(`${WS_BASE}/api/v1/ws`)
+      ws.onmessage = (e) => { try { onMessage(JSON.parse(e.data)) } catch {} }
+      ws.onclose = () => { if (!closed && onClose) onClose(); ws = null }
+      ws.onerror = () => { if (ws) ws.close() }
+    } catch {}
+  }
+  connect()
+  return {
+    close: () => { closed = true; if (ws) ws.close() },
+    send: (data) => { if (ws?.readyState === WebSocket.OPEN) ws.send(data) },
+  }
 }

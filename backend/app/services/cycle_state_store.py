@@ -145,7 +145,12 @@ def require_step(period: str, step: int) -> dict:
             f"{period}: finish step {cur} ({STEP_NAMES.get(cur, 'Close')}) before step {step}"
         )
     if step < cur and step_status(ps, step) == "COMPLETED":
-        raise RuntimeError(f"{period}: step {step} already completed")
+        # Allow re-running a completed step if any later step has FAILED
+        has_later_failure = any(
+            step_status(ps, s) == "FAILED" for s in range(step + 1, 8)
+        )
+        if not has_later_failure:
+            raise RuntimeError(f"{period}: step {step} already completed")
     return ps
 
 
@@ -212,21 +217,13 @@ def close_period(period: str) -> dict:
 
 
 def reset_all() -> None:
-    """Delete all cycle state and per-period artifact folders."""
+    """Delete cycle state JSON only. Per-period artifact folders (forecast.json,
+    evaluation.json, actuals.parquet) are preserved so GET endpoints keep working
+    after a restart. Increments are reset separately by CumulativeStore."""
     path = _state_path()
     if path.exists():
         path.unlink()
-    # Delete per-period artifact folder
-    cycle_dir = path.parent / "cycle"
-    if cycle_dir.exists():
-        import shutil
-        shutil.rmtree(cycle_dir, ignore_errors=True)
-    try:
-        from app.store.cumulative import CumulativeStore
-        CumulativeStore().reset_increments(confirm=True)
-    except Exception as e:
-        logger.warning(f"[CycleState] store.reset_increments failed: {e}")
-    logger.info("[CycleState] All cycle state cleared.")
+    logger.info("[CycleState] cycle_state.json cleared (artifact files preserved).")
 
 
 # ── Per-period artifact paths ─────────────────────────────────────────────────
@@ -343,7 +340,28 @@ def get_cycle_state_response() -> dict:
         ps = all_ps.get(period, {})
         steps = ps.get("steps", {})
         closed_at = ps.get("closed_at")
-        ui_step = current_step(ps) if not closed_at else 8
+
+        # Auto-reconstruct step statuses from artifact files when state was wiped
+        # This keeps the UI correct after RESET_CYCLE_ON_STARTUP wipes cycle_state.json
+        _cdir = _state_path().parent / "cycle" / period
+        if not steps and _cdir.exists():
+            _artifacts = {
+                1: "forecast.json",
+                2: "actuals.parquet",
+                3: "evaluation.json",
+                4: "evaluation.json",  # graph-update has no own file; infer from eval
+                5: "rca.json",
+                6: "tpke.json",
+            }
+            for s, fname in _artifacts.items():
+                if (_cdir / fname).exists():
+                    steps[str(s)] = {
+                        "step": s, "name": STEP_NAMES.get(s, f"Step {s}"),
+                        "status": "COMPLETED", "detail": {}, "error": None,
+                        "duration_ms": 0.0, "at": "", "_reconstructed": True,
+                    }
+
+        ui_step = current_step({"steps": steps}) if not closed_at else 8
         has_failed = any(
             (steps.get(str(s)) or {}).get("status") == "FAILED"
             for s in range(1, 8)

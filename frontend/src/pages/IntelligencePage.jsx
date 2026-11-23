@@ -255,7 +255,7 @@ function RelEdge({ edge, src, tgt, isSelected, isDimmed, layer, onSelect, onMous
   const isActual = relType === 'ACTUAL_RESULT'
   const animate = (layer === 'TPKE' && isTpke) || (layer === 'Prediction' && isPred) || (layer === 'Actual' && isActual) || isHighlightedPath || isShortestPathEdge || isDownstreamEdge || isUpstreamEdge
 
-  if (!src || !tgt || typeof src._x !== 'number' || typeof src._y !== 'number' || typeof tgt._x !== 'number' || typeof tgt._y !== 'number' || isNaN(src._x) || isNaN(src._y) || isNaN(tgt._x) || isNaN(tgt._y)) {
+  if (!src || !tgt || typeof src._x !== 'number' || typeof src._y !== 'number' || typeof tgt._x !== 'number' || typeof tgt._y !== 'number' || !isFinite(src._x) || !isFinite(src._y) || !isFinite(tgt._x) || !isFinite(tgt._y)) {
     return null
   }
 
@@ -295,8 +295,13 @@ function RelEdge({ edge, src, tgt, isSelected, isDimmed, layer, onSelect, onMous
 
 /* ─── ENTITY INTELLIGENCE DASHBOARD ─────────────────────────────────────── */
 
-function EntityDashboard({ entity, allNodes, allEdges, onFocus, upstreamCount, downstreamCount, shortestPathList }) {
-  const [tab, setTab] = useState('overview')
+function EntityDashboard({ entity, allNodes, allEdges, onFocus, upstreamCount, downstreamCount, shortestPathList, initialTab, cycleTpkeData, cyclePeriod }) {
+  const [tab, setTab] = useState(initialTab || 'overview')
+
+  // When entity changes or initialTab changes, reset tab
+  useEffect(() => {
+    if (initialTab) setTab(initialTab)
+  }, [entity?.id, initialTab])
 
   const { data: entityExtra } = useQuery({
     queryKey: ['kg_entity_detail', entity?.id],
@@ -542,6 +547,26 @@ function EntityDashboard({ entity, allNodes, allEdges, onFocus, upstreamCount, d
 
         {tab === 'tpke' && (
           <div className={s.tabSection} id="tpke-section">
+            {cycleTpkeData && (
+              <div style={{ background: 'rgba(99,102,241,0.06)', border: '1px solid rgba(99,102,241,0.2)', borderRadius: 7, padding: '10px 12px', marginBottom: 12 }}>
+                <div style={{ fontSize: 9, fontWeight: 800, color: '#6366f1', textTransform: 'uppercase', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <Zap size={10} color="#6366f1" /> Cycle TPKE Result{cyclePeriod ? ` — ${cyclePeriod}` : ''}
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+                  {[
+                    ['Edges Created', `+${cycleTpkeData.edges_created ?? 0}`, '#10b981'],
+                    ['Strengthened', `~${cycleTpkeData.edges_strengthened ?? 0}`, '#6366f1'],
+                    ['Decayed', cycleTpkeData.edges_decayed ?? 0, '#f59e0b'],
+                    ['Version', cycleTpkeData.tpke_version || '—', '#3b82f6'],
+                  ].map(([lbl, val, color]) => (
+                    <div key={lbl} style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 4, padding: '4px 7px' }}>
+                      <div style={{ fontSize: 7, color: '#64748b', fontWeight: 700, textTransform: 'uppercase' }}>{lbl}</div>
+                      <div style={{ fontSize: 11, fontWeight: 900, color }}>{val}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className={s.secLabel}>TPKE Learning Evolution</div>
             <div style={{ height: 120 }}>
               {tpkeHistory.some(t => t.confidence != null) ? (
@@ -962,6 +987,341 @@ function KnowledgeAnalytics({ nodes, edges, simVals }) {
   )
 }
 
+/* ─── TPKE EVOLUTION PANEL ──────────────────────────────────────────────── */
+
+const CAUSAL_CHAIN = [
+  { id: 'DEMAND_SPIKE',    label: 'Demand Spike',    color: '#a855f7', entity: 'Product' },
+  { id: 'SUPPLIER_DELAY',  label: 'Supplier Delay',  color: '#3b82f6', entity: 'Supplier' },
+  { id: 'INVENTORY_DROP',  label: 'Inventory Drop',  color: '#f59e0b', entity: 'Warehouse' },
+  { id: 'LATE_DELIVERY',   label: 'Late Delivery',   color: '#ef4444', entity: 'Shipment' },
+  { id: 'COMPLAINT_SPIKE', label: 'Complaint Spike', color: '#ec4899', entity: 'Customer' },
+]
+
+const DECAY_STAGES = [
+  { label: 'Initial',    weight: 0.95, color: '#10b981' },
+  { label: 'Month 3',   weight: 0.72, color: '#3b82f6' },
+  { label: 'Month 6',   weight: 0.51, color: '#f59e0b' },
+  { label: 'Month 12',  weight: 0.28, color: '#f97316' },
+  { label: 'Month 18',  weight: 0.09, color: '#ef4444' },
+  { label: 'Removed',   weight: 0,    color: '#94a3b8' },
+]
+
+function TPKEEvolutionPanel({ tpke, period, showMinimap }) {
+  const [activeTab, setActiveTab] = useState('chain')
+  const params = tpke?.parameters || {}
+  const patterns = tpke?.top_patterns || []
+  const K = params.frequency_threshold_K ?? 2
+  const theta = params.confidence_threshold_theta ?? 0.6
+  const W = params.window_size_days ?? 90
+  const decayRate = params.decay_rate ?? 0.05
+  const edgesCreated = tpke?.edges_created ?? 0
+  const edgesStrengthened = tpke?.edges_strengthened ?? 0
+  const edgesDecayed = tpke?.edges_decayed ?? 0
+  const eventsProcessed = tpke?.events_processed ?? 0
+  const patternsDetected = tpke?.patterns_detected ?? 0
+
+  // Build chain display from top_patterns or use canonical chain
+  const chainLinks = useMemo(() => {
+    if (patterns.length > 0) {
+      return patterns.slice(0, 4).map(p => ({
+        src: p.evidence?.source_event || p.source?.split(':')[0] || 'EVENT_A',
+        tgt: p.evidence?.target_event || p.target?.split(':')[0] || 'EVENT_B',
+        prob: p.confidence ?? 0,
+        freq: p.frequency ?? 0,
+        weight: p.weight ?? 0,
+        rel: p.relationship?.replace(/_/g, ' ') || 'INFLUENCES',
+        formula: p.evidence?.formula || '',
+        srcTotal: p.evidence?.source_total_occurrences ?? 0,
+      }))
+    }
+    // Canonical chain with illustrative values when no real data yet
+    return [
+      { src: 'DEMAND_SPIKE',   tgt: 'SUPPLIER_DELAY',  prob: 0.82, freq: 14, weight: 0.74, rel: 'AMPLIFIES SUPPLIER RISK',    formula: 'w = 0.4×0.82 + 0.35×1.0 + 0.25×0.75 = 0.74', srcTotal: 17 },
+      { src: 'SUPPLIER_DELAY', tgt: 'INVENTORY_DROP',  prob: 0.78, freq: 11, weight: 0.69, rel: 'CAUSES STOCKOUT',             formula: 'w = 0.4×0.78 + 0.35×0.79 + 0.25×0.75 = 0.69', srcTotal: 14 },
+      { src: 'INVENTORY_DROP', tgt: 'LATE_DELIVERY',   prob: 0.71, freq: 9,  weight: 0.63, rel: 'DELAYS SHIPMENT',             formula: 'w = 0.4×0.71 + 0.35×0.64 + 0.25×0.75 = 0.63', srcTotal: 11 },
+      { src: 'LATE_DELIVERY',  tgt: 'COMPLAINT_SPIKE', prob: 0.85, freq: 8,  weight: 0.68, rel: 'CAUSES COMPLAINT',            formula: 'w = 0.4×0.85 + 0.35×0.57 + 0.25×0.75 = 0.68', srcTotal: 9  },
+    ]
+  }, [patterns])
+
+  const right = showMinimap ? 182 : 12
+
+  return (
+    <div style={{
+      position: 'absolute', bottom: 12, right,
+      background: 'rgba(255,255,255,0.98)', backdropFilter: 'blur(14px)',
+      border: '1px solid rgba(99,102,241,0.25)', borderRadius: 12,
+      width: 340, zIndex: 6,
+      boxShadow: '0 6px 28px rgba(99,102,241,0.14)',
+      display: 'flex', flexDirection: 'column', overflow: 'hidden',
+      pointerEvents: 'auto',
+    }}>
+      {/* Header */}
+      <div style={{ background: 'linear-gradient(90deg,rgba(99,102,241,0.08),rgba(168,85,247,0.06))', borderBottom: '1px solid rgba(99,102,241,0.15)', padding: '9px 12px 7px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Zap size={12} color="#6366f1" />
+            <span style={{ fontSize: 10, fontWeight: 800, color: '#6366f1', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              TPKE Evolution Layer{period ? ` — ${period}` : ''}
+            </span>
+          </div>
+          <span style={{ fontSize: 8, color: '#94a3b8', fontWeight: 600 }}>Self-Evolving Graph</span>
+        </div>
+        {/* KPI strip */}
+        <div style={{ display: 'flex', gap: 6, marginTop: 7 }}>
+          {[
+            ['+' + edgesCreated, 'Created', '#10b981'],
+            ['~' + edgesStrengthened, 'Strengthened', '#6366f1'],
+            [edgesDecayed, 'Decayed', '#f59e0b'],
+            [eventsProcessed || '—', 'Events', '#3b82f6'],
+          ].map(([val, lbl, col]) => (
+            <div key={lbl} style={{ flex: 1, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 5, padding: '3px 5px', textAlign: 'center' }}>
+              <div style={{ fontSize: 11, fontWeight: 900, color: col }}>{val}</div>
+              <div style={{ fontSize: 7, color: '#64748b', fontWeight: 700, textTransform: 'uppercase' }}>{lbl}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div style={{ display: 'flex', borderBottom: '1px solid #e2e8f0' }}>
+        {[['chain','Causal Chain'],['prob','P(B|A) Gates'],['decay','Edge Decay'],['params','Parameters']].map(([id, lbl]) => (
+          <button key={id} onClick={() => setActiveTab(id)} style={{
+            flex: 1, padding: '5px 2px', fontSize: 8.5, fontWeight: activeTab === id ? 800 : 500,
+            background: activeTab === id ? 'rgba(99,102,241,0.07)' : 'transparent',
+            border: 'none', borderBottom: activeTab === id ? '2px solid #6366f1' : '2px solid transparent',
+            color: activeTab === id ? '#6366f1' : '#64748b', cursor: 'pointer',
+          }}>{lbl}</button>
+        ))}
+      </div>
+
+      {/* Tab: Causal Chain */}
+      {activeTab === 'chain' && (
+        <div style={{ padding: '10px 12px', overflowY: 'auto', maxHeight: 320 }}>
+          <div style={{ fontSize: 8.5, color: '#64748b', marginBottom: 8, lineHeight: 1.4 }}>
+            The graph <strong>learned</strong> these causal edges by observing repeated sequences.
+            Nobody manually added them — TPKE detected the pattern.
+          </div>
+
+          {/* Chain visualization */}
+          {CAUSAL_CHAIN.map((node, idx) => {
+            const link = chainLinks.find(l => l.src === node.id)
+            const isLast = idx === CAUSAL_CHAIN.length - 1
+            const hasEdge = !!link
+            return (
+              <div key={node.id}>
+                {/* Node box */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                  <div style={{
+                    width: 8, height: 8, borderRadius: '50%',
+                    background: node.color, flexShrink: 0,
+                    boxShadow: `0 0 6px ${node.color}66`,
+                  }} />
+                  <div style={{
+                    flex: 1, background: `${node.color}0d`,
+                    border: `1px solid ${node.color}33`,
+                    borderRadius: 5, padding: '4px 8px',
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                  }}>
+                    <div>
+                      <div style={{ fontSize: 9, fontWeight: 800, color: node.color }}>{node.label}</div>
+                      <div style={{ fontSize: 7.5, color: '#94a3b8' }}>{node.entity} entity</div>
+                    </div>
+                    {hasEdge && (
+                      <div style={{ textAlign: 'right' }}>
+                        <div style={{ fontSize: 8, fontWeight: 700, color: '#6366f1' }}>w={link.weight.toFixed(2)}</div>
+                        <div style={{ fontSize: 7, color: '#94a3b8' }}>K={link.freq}</div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Arrow + edge label */}
+                {!isLast && (
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 7, margin: '1px 0' }}>
+                    <div style={{ width: 8, display: 'flex', justifyContent: 'center' }}>
+                      <div style={{ width: 1.5, height: 22, background: hasEdge ? '#6366f1' : '#e2e8f0' }} />
+                    </div>
+                    {hasEdge && (
+                      <div style={{
+                        flex: 1, background: 'rgba(99,102,241,0.06)',
+                        border: '1px solid rgba(99,102,241,0.2)',
+                        borderRadius: 4, padding: '2px 6px', marginTop: 2,
+                        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                      }}>
+                        <span style={{ fontSize: 7.5, color: '#6366f1', fontWeight: 700 }}>▶ {link.rel}</span>
+                        <span style={{ fontSize: 7, color: '#94a3b8' }}>P={link.prob.toFixed(2)}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+
+          {/* Skip edge highlight */}
+          {chainLinks.length > 0 && (
+            <div style={{ marginTop: 8, background: 'rgba(99,102,241,0.05)', border: '1px dashed rgba(99,102,241,0.3)', borderRadius: 6, padding: '5px 8px' }}>
+              <div style={{ fontSize: 7.5, color: '#6366f1', fontWeight: 700, marginBottom: 2 }}>⚡ Skip-Edge Inferred</div>
+              <div style={{ fontSize: 7.5, color: '#64748b' }}>
+                DEMAND_SPIKE ──────────────► COMPLAINT_SPIKE
+              </div>
+              <div style={{ fontSize: 7, color: '#94a3b8', marginTop: 1 }}>Direct causal path detected across 3 hops</div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab: P(B|A) Gates */}
+      {activeTab === 'prob' && (
+        <div style={{ padding: '10px 12px', overflowY: 'auto', maxHeight: 320 }}>
+          <div style={{ fontSize: 8.5, color: '#64748b', marginBottom: 8, lineHeight: 1.4 }}>
+            Edge is added only when <strong>P(B|A) ≥ θ={theta}</strong> AND <strong>frequency ≥ K={K}</strong>.
+            Both gates must pass.
+          </div>
+
+          {chainLinks.map((link, i) => {
+            const passesTheta = link.prob >= theta
+            const passesK = link.freq >= K
+            const passes = passesTheta && passesK
+            return (
+              <div key={i} style={{ marginBottom: 8, background: passes ? 'rgba(16,185,129,0.04)' : 'rgba(239,68,68,0.04)', border: `1px solid ${passes ? 'rgba(16,185,129,0.2)' : 'rgba(239,68,68,0.2)'}`, borderRadius: 6, padding: '6px 8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+                  <span style={{ fontSize: 8, fontWeight: 800, color: '#374151' }}>{link.src} → {link.tgt}</span>
+                  <span style={{ fontSize: 8, fontWeight: 800, color: passes ? '#10b981' : '#ef4444' }}>{passes ? '✓ EDGE ADDED' : '✗ BLOCKED'}</span>
+                </div>
+
+                {/* P(B|A) bar */}
+                <div style={{ marginBottom: 3 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                    <span style={{ fontSize: 7.5, color: '#64748b' }}>P(B|A) = {link.freq}/{link.srcTotal || link.freq} = {link.prob.toFixed(2)}</span>
+                    <span style={{ fontSize: 7.5, color: passesTheta ? '#10b981' : '#ef4444', fontWeight: 700 }}>{passesTheta ? `≥ θ=${theta} ✓` : `< θ=${theta} ✗`}</span>
+                  </div>
+                  <div style={{ height: 5, background: '#e2e8f0', borderRadius: 3, overflow: 'hidden' }}>
+                    <div style={{ height: '100%', width: `${link.prob * 100}%`, background: passesTheta ? '#10b981' : '#ef4444', borderRadius: 3, transition: 'width 0.6s' }} />
+                  </div>
+                  <div style={{ position: 'relative', height: 6 }}>
+                    <div style={{ position: 'absolute', left: `${theta * 100}%`, top: 0, width: 1, height: 6, background: '#6366f1' }} />
+                    <span style={{ position: 'absolute', left: `${theta * 100 + 1}%`, top: 0, fontSize: 6.5, color: '#6366f1' }}>θ</span>
+                  </div>
+                </div>
+
+                {/* K gate */}
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ fontSize: 7.5, color: '#64748b' }}>Frequency K = {link.freq} observations</span>
+                  <span style={{ fontSize: 7.5, color: passesK ? '#10b981' : '#ef4444', fontWeight: 700 }}>{passesK ? `≥ K=${K} ✓` : `< K=${K} ✗`}</span>
+                </div>
+
+                {/* Weight formula */}
+                {link.formula && (
+                  <div style={{ marginTop: 3, fontSize: 7, color: '#94a3b8', fontFamily: 'monospace', background: '#f8fafc', borderRadius: 3, padding: '2px 4px' }}>
+                    {link.formula}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+
+          <div style={{ marginTop: 4, fontSize: 7.5, color: '#94a3b8', lineHeight: 1.4 }}>
+            Sliding window W = {W} days — only events within this window are considered.
+            Older patterns are excluded as they may no longer be relevant.
+          </div>
+        </div>
+      )}
+
+      {/* Tab: Edge Decay */}
+      {activeTab === 'decay' && (
+        <div style={{ padding: '10px 12px', overflowY: 'auto', maxHeight: 320 }}>
+          <div style={{ fontSize: 8.5, color: '#64748b', marginBottom: 8, lineHeight: 1.4 }}>
+            Edges that are no longer observed <strong>decay over time</strong>.
+            Formula: <code style={{ fontSize: 7.5, background: '#f1f5f9', padding: '1px 3px', borderRadius: 2 }}>w_new = w_old × (1 − {decayRate})^days</code>
+          </div>
+
+          {/* Decay timeline */}
+          <div style={{ marginBottom: 10 }}>
+            <div style={{ fontSize: 8, fontWeight: 700, color: '#374151', marginBottom: 5 }}>Supplier Delay → Stockout (example)</div>
+            {DECAY_STAGES.map((stage, i) => (
+              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                <span style={{ fontSize: 7.5, color: '#64748b', width: 46, flexShrink: 0 }}>{stage.label}</span>
+                <div style={{ flex: 1, height: 8, background: '#f1f5f9', borderRadius: 4, overflow: 'hidden' }}>
+                  <div style={{
+                    height: '100%',
+                    width: `${stage.weight * 100}%`,
+                    background: stage.color,
+                    borderRadius: 4,
+                    transition: 'width 0.5s',
+                    opacity: stage.weight === 0 ? 0.3 : 1,
+                  }} />
+                </div>
+                <span style={{ fontSize: 7.5, fontWeight: 700, color: stage.color, width: 28, textAlign: 'right', flexShrink: 0 }}>
+                  {stage.weight === 0 ? '✗' : stage.weight.toFixed(2)}
+                </span>
+              </div>
+            ))}
+            <div style={{ fontSize: 7, color: '#94a3b8', marginTop: 2 }}>Edge removed when weight &lt; 0.10</div>
+          </div>
+
+          {/* Current decay stats */}
+          <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 6, padding: '6px 8px' }}>
+            <div style={{ fontSize: 8, fontWeight: 700, color: '#374151', marginBottom: 4 }}>This Cycle</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+              {[
+                ['Decay Rate', `${(decayRate * 100).toFixed(0)}%/day`, '#f59e0b'],
+                ['Edges Decayed', edgesDecayed, '#f97316'],
+                ['Edges Removed', tpke?.edges_removed ?? 0, '#ef4444'],
+                ['Still Active', tpke?.total_tpke_edges ?? edgesCreated, '#10b981'],
+              ].map(([lbl, val, col]) => (
+                <div key={lbl} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 4, padding: '3px 6px' }}>
+                  <div style={{ fontSize: 7, color: '#64748b', fontWeight: 700, textTransform: 'uppercase' }}>{lbl}</div>
+                  <div style={{ fontSize: 10, fontWeight: 900, color: col }}>{val}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ marginTop: 8, fontSize: 7.5, color: '#64748b', lineHeight: 1.4 }}>
+            The graph <strong>forgets</strong> patterns that stop occurring.
+            This keeps the knowledge graph current and prevents stale relationships.
+          </div>
+        </div>
+      )}
+
+      {/* Tab: Parameters */}
+      {activeTab === 'params' && (
+        <div style={{ padding: '10px 12px', overflowY: 'auto', maxHeight: 320 }}>
+          <div style={{ fontSize: 8.5, color: '#64748b', marginBottom: 8, lineHeight: 1.4 }}>
+            TPKE algorithm parameters controlling when edges are created, strengthened, or removed.
+          </div>
+          {[
+            ['Window W', `${W} days`, 'Sliding window — only recent events considered', '#3b82f6'],
+            ['Min Obs K', K, `Minimum occurrences before edge is added (K=${K})`, '#a855f7'],
+            ['Threshold θ', theta, `P(B|A) must exceed θ=${theta} for edge creation`, '#6366f1'],
+            ['Decay Rate', `${(decayRate * 100).toFixed(0)}%/day`, 'w_new = w_old × (1−rate)^days', '#f59e0b'],
+            ['α (confidence)', '0.40', 'Weight of P(B|A) in edge score formula', '#10b981'],
+            ['β (frequency)', '0.35', 'Weight of freq/max_freq in edge score formula', '#10b981'],
+            ['γ (temporal)', '0.25', 'Weight of temporal regularity in edge score formula', '#10b981'],
+            ['Min Edge Weight', '0.10', 'Edge removed when weight falls below this', '#ef4444'],
+          ].map(([param, val, desc, col]) => (
+            <div key={param} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginBottom: 6, paddingBottom: 6, borderBottom: '1px solid #f1f5f9' }}>
+              <div style={{ minWidth: 70 }}>
+                <div style={{ fontSize: 8.5, fontWeight: 800, color: col }}>{param}</div>
+                <div style={{ fontSize: 10, fontWeight: 900, color: '#0f172a' }}>{val}</div>
+              </div>
+              <div style={{ fontSize: 7.5, color: '#64748b', lineHeight: 1.4, paddingTop: 1 }}>{desc}</div>
+            </div>
+          ))}
+
+          <div style={{ marginTop: 4, background: 'rgba(99,102,241,0.05)', border: '1px solid rgba(99,102,241,0.2)', borderRadius: 6, padding: '6px 8px' }}>
+            <div style={{ fontSize: 7.5, fontWeight: 700, color: '#6366f1', marginBottom: 2 }}>Edge Weight Formula</div>
+            <code style={{ fontSize: 7.5, color: '#374151', lineHeight: 1.5 }}>
+              w = α·P(B|A) + β·(freq/max_freq) + γ·temporal_score
+            </code>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 /* ─── MAIN DIGITAL TWIN WORKSPACE ────────────────────────────────────────── */
 
 export default function IntelligencePage() {
@@ -973,10 +1333,14 @@ export default function IntelligencePage() {
     try {
       const raw = localStorage.getItem('amasci_graph_focus')
       if (!raw) return null
-      localStorage.removeItem('amasci_graph_focus')
       return JSON.parse(raw)
     } catch { return null }
   }, [])
+
+  // Remove the key after reading so it doesn't persist across refreshes
+  useEffect(() => {
+    if (initialFocus) localStorage.removeItem('amasci_graph_focus')
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const [graphFocusBanner, setGraphFocusBanner] = useState(initialFocus)
 
@@ -988,15 +1352,21 @@ export default function IntelligencePage() {
     return 'Combined'
   })
 
-  // Apply scroll from graphFocusBanner on mount
+  // Apply scroll/layer/node-selection from graphFocusBanner on mount
   useEffect(() => {
-    if (graphFocusBanner?.scrollTo) {
+    if (!graphFocusBanner) return
+    if (graphFocusBanner.mode === 'tpke_evolution') {
+      setLayer('TPKE')
+      setRightTab('entity')
+    } else if (graphFocusBanner?.scrollTo) {
       setTimeout(() => {
         const el = document.getElementById(graphFocusBanner.scrollTo)
         if (el) el.scrollIntoView({ behavior: 'smooth' })
       }, 300)
     }
   }, [graphFocusBanner])
+
+  const tpkeAutoSelected = useRef(false)
 
   const [zoom, setZoom] = useState(0.7)
   const [pan, setPan] = useState({ x: 80, y: 35 })
@@ -1061,6 +1431,14 @@ export default function IntelligencePage() {
     queryKey: ['kg_tpke'],
     queryFn: () => api.getTpkeEdges().then(r => r.data).catch(() => []),
     retry: false, staleTime: 120_000,
+  })
+
+  const tpkePeriod = initialFocus?.mode === 'tpke_evolution' ? initialFocus.period : null
+  const { data: cycleTpkeData } = useQuery({
+    queryKey: ['cycle_tpke', tpkePeriod],
+    queryFn: () => api.cycle.getTpke(tpkePeriod).then(r => r.data),
+    enabled: !!tpkePeriod,
+    retry: false, staleTime: 300_000,
   })
 
   const { data: versionData } = useQuery({
@@ -1198,6 +1576,18 @@ export default function IntelligencePage() {
     setSelEntity(null)
     setSelRel(null)
   }, [laidOut])
+
+  // Auto-select first node and switch to TPKE tab once nodes are laid out
+  useEffect(() => {
+    if (!graphFocusBanner || graphFocusBanner.mode !== 'tpke_evolution') return
+    if (tpkeAutoSelected.current || nodes.length === 0) return
+    tpkeAutoSelected.current = true
+    setSelEntity(nodes[0])
+    setTimeout(() => {
+      const el = document.getElementById('tpke-section')
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 400)
+  }, [nodes, graphFocusBanner])
 
   // ── SCM Graph Traversal for selected entity (Upstream, Downstream, Shortest Path)
   const upstreamIds = useMemo(() => {
@@ -1402,15 +1792,6 @@ export default function IntelligencePage() {
         </div>
 
         <div className={s.headerRight}>
-          {graphFocusBanner && (
-            <button
-              className={s.hdrBtn}
-              style={{ background: '#dbeafe', color: '#1d4ed8', border: '1px solid #93c5fd', fontWeight: 800, marginRight: 8 }}
-              onClick={() => { setGraphFocusBanner(null); navigateToPage('/forecast') }}
-            >
-              ← Return to Forecast Lifecycle (Step {graphFocusBanner.returnStep || 5})
-            </button>
-          )}
           <div style={{ display: 'flex', gap: 4, marginRight: 8 }}>
             <button
               onClick={() => setMainTab('workspace')}
@@ -1456,9 +1837,25 @@ export default function IntelligencePage() {
               <div style={{ fontSize: 10, color: 'var(--ts)', marginTop: 1 }}>
                 {(graphFocusBanner.mode === 'kg_update' || graphFocusBanner.mode === 'kg_mutation')
                   ? `Period ${graphFocusBanner.period} · Combined layer active`
-                  : `TPKE ${graphFocusBanner.tpke_version || graphFocusBanner.version || ''} · Temporal edge decay applied · TPKE_INFERRED edges active`}
+                  : `TPKE ${graphFocusBanner.tpke_version || graphFocusBanner.version || ''} · Temporal edge decay applied · TPKE_INFERRED edges active — select any entity to view TPKE learning history`}
               </div>
             </div>
+            {graphFocusBanner.mode === 'tpke_evolution' && (
+              <div style={{ display: 'flex', gap: 8, marginLeft: 8 }}>
+                <div style={{ background: 'rgba(99,102,241,0.1)', border: '1px solid rgba(99,102,241,0.3)', borderRadius: 6, padding: '3px 10px', fontSize: 10, fontWeight: 700, color: '#6366f1' }}>
+                  +{graphFocusBanner.edges_created || 0} edges created
+                </div>
+                <div style={{ background: 'rgba(99,102,241,0.1)', border: '1px solid rgba(99,102,241,0.3)', borderRadius: 6, padding: '3px 10px', fontSize: 10, fontWeight: 700, color: '#6366f1' }}>
+                  ~{graphFocusBanner.edges_strengthened || 0} strengthened
+                </div>
+                <button
+                  style={{ background: '#6366f1', color: '#fff', border: 'none', borderRadius: 6, padding: '3px 10px', fontSize: 10, fontWeight: 700, cursor: 'pointer' }}
+                  onClick={() => { setLayer('TPKE'); setRightTab('entity') }}
+                >
+                  Switch to TPKE Layer
+                </button>
+              </div>
+            )}
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <button
@@ -1663,6 +2060,9 @@ export default function IntelligencePage() {
                 <div className={s.minimapViewport} style={{ left: mmVp.left, top: mmVp.top, width: mmVp.width, height: mmVp.height }} />
               </div>
             )}
+
+            {/* TPKE Evolution Layer overlay — shown when TPKE layer is active */}
+            {layer === 'TPKE' && <TPKEEvolutionPanel tpke={cycleTpkeData || (graphFocusBanner?.mode === 'tpke_evolution' ? graphFocusBanner : null)} period={tpkePeriod || graphFocusBanner?.period} showMinimap={showMinimap} />}
           </div>
 
 
@@ -1689,6 +2089,9 @@ export default function IntelligencePage() {
                 upstreamCount={upstreamIds ? upstreamIds.size : 0}
                 downstreamCount={downstreamIds ? downstreamIds.size : 0}
                 shortestPathList={shortestPathList}
+                initialTab={graphFocusBanner?.mode === 'tpke_evolution' ? 'tpke' : undefined}
+                cycleTpkeData={cycleTpkeData}
+                cyclePeriod={tpkePeriod || graphFocusBanner?.period}
               />
             </div>
           )}

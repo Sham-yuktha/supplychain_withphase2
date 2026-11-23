@@ -36,10 +36,10 @@ async def on_startup() -> None:
     logger.info(f"Environment: {settings.app_env}")
     logger.info(f"Debug mode: {settings.debug}")
 
-    # Part B: reset cycle on startup so demo always starts from Period 1 of 4.
+    # Reset cycle on true restart (PID change), not on uvicorn --reload hot-reloads.
     # NEVER touches base.parquet, registry.json, or model artifacts.
-    # Disable with RESET_CYCLE_ON_STARTUP=false in .env.
-    if settings.reset_cycle_on_startup:
+    # Disable entirely with RESET_CYCLE_ON_STARTUP=false in .env.
+    if settings.reset_cycle_on_startup and _is_true_restart():
         await _reset_cycle_on_startup()
 
     # System initialization check
@@ -51,6 +51,29 @@ async def on_startup() -> None:
         # Non-fatal: system can still serve health checks
 
     logger.info("Startup complete.")
+
+
+def _is_true_restart() -> bool:
+    """
+    Returns True only when the OS process ID has changed since the last
+    startup — i.e. a real uvicorn restart, not a --reload hot-reload.
+    Writes the current PID to data/server.pid after the check.
+    """
+    import os
+    pid_path = Path(settings.model_dir).parent / "server.pid"
+    current_pid = os.getpid()
+    try:
+        if pid_path.exists():
+            stored_pid = int(pid_path.read_text().strip())
+            if stored_pid == current_pid:
+                logger.info("[startup] Hot-reload detected (same PID %d) — skipping cycle reset", current_pid)
+                return False
+        pid_path.write_text(str(current_pid))
+        logger.info("[startup] True restart detected (PID %d) — cycle reset will run", current_pid)
+        return True
+    except Exception as e:
+        logger.warning("[startup] PID check failed (%s) — defaulting to reset", e)
+        return True
 
 
 async def _reset_cycle_on_startup() -> None:
