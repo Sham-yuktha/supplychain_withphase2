@@ -43,6 +43,7 @@ services:
       - ./backend/data/actuals_real:/app/data/actuals_real:ro
       - ./backend/data/user_uploads:/app/data/user_uploads
       - ./backend/data/cumulative:/app/data/cumulative
+      - ./.env.development:/.env.development:ro
       - upload_data:/app/data/uploads
       - model_data:/app/data/models
     depends_on:
@@ -84,6 +85,7 @@ services:
   neo4j:
     image: neo4j:5.15-community
     container_name: amasci-neo4j-dev
+    hostname: amasci-neo4j-dev
     ports:
       - "7474:7474"
       - "7687:7687"
@@ -94,6 +96,7 @@ services:
       NEO4J_server_http_advertised__address: "localhost:7474"
       NEO4J_dbms_security_procedures_unrestricted: "gds.*"
       NEO4J_server_config_strict__validation_enabled: "false"
+      NEO4J_dbms_jvm_additional: "-Djava.net.preferIPv4Stack=true"
     volumes:
       - neo4j_dev_data:/data
       - neo4j_dev_plugins:/var/lib/neo4j/plugins

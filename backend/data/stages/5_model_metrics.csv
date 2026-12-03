@@ -1,4 +1,4 @@
 agent,model_type,target,n_features,train_rows,test_rows,mae,rmse,mape,r2,n_samples,accuracy,precision,recall,f1,roc_auc,confusion_matrix
-demand,regression,demand,18,137021,34348,0.732466,1.112951,41.625347,0.403972,34348,,,,,,
-supplier,classification,supplier,15,137021,34348,,,,,34348,0.690288,0.824714,0.547487,0.658096,0.719989,"[[13472, 2176], [8462, 10238]]"
-logistics,classification,logistics,18,137021,34348,,,,,34348,0.691045,0.830662,0.543262,0.656903,0.727974,"[[13577, 2071], [8541, 10159]]"
+demand,regression,demand,18,137021,34348,0.72943,1.106801,40.969488,0.410541,34348,,,,,,
+supplier,classification,supplier,15,137021,34348,,,,,34348,0.691074,0.829384,0.544599,0.657478,0.720264,"[[13553, 2095], [8516, 10184]]"
+logistics,classification,logistics,18,137021,34348,,,,,34348,0.691947,0.832992,0.543048,0.657473,0.728802,"[[13612, 2036], [8545, 10155]]"

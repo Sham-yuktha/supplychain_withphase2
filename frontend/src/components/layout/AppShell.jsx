@@ -10,6 +10,7 @@ import EntityPage from '../../pages/EntityPage'
 import ReportsPage from '../../pages/ReportsPage'
 import FiguresPage from '../../pages/FiguresPage'
 import ActualDataPage from '../../pages/ActualDataPage'
+import Phase2Page from '../../pages/phase2/Phase2Page'
 import { useSharedParams } from '../../hooks/useSharedParams'
 import { useRealtimeSync } from '../../hooks/useRealtimeSync'
 import { ChevronRight, Home, Bell, X, Trash2, AlertTriangle, AlertCircle, CheckCircle, Info, Brain } from 'lucide-react'
@@ -19,11 +20,12 @@ import Logo from '../ui/Logo'
 import EnterpriseCopilot from '../domain/EnterpriseCopilot'
 
 const PAGES = [
-  { id: 'overview',     path: '/',             label: 'Live Operations' },
-  { id: 'forecast',     path: '/forecast',     label: 'Forecast Center' },
-  { id: 'risk',         path: '/risk',         label: 'Root Cause Center' },
-  { id: 'graph',        path: '/graph',        label: 'Knowledge Intelligence' },
-  { id: 'reports',      path: '/reports',      label: 'System & Reports' },
+  { id: 'manager',     path: '/manager',       label: 'Manager View' },
+  { id: 'overview',    path: '/',              label: 'Live Operations' },
+  { id: 'forecast',    path: '/forecast',      label: 'Forecast Center' },
+  { id: 'risk',        path: '/risk',          label: 'Root Cause Center' },
+  { id: 'graph',       path: '/graph',         label: 'Knowledge Intelligence' },
+  { id: 'reports',     path: '/reports',       label: 'System & Reports' },
 ]
 
 export default function AppShell() {
@@ -64,7 +66,7 @@ export default function AppShell() {
 
   // Determine current active section id from path
   const currentPath = location.pathname
-  const activePage = PAGES.find(p => p.path === currentPath) || PAGES[0]
+  const activePage = PAGES.find(p => p.path === currentPath) || PAGES[1]
 
   const handleNavClick = (path) => {
     navigate({ pathname: path, search: location.search })
@@ -259,6 +261,7 @@ export default function AppShell() {
         <div className="main">
           <Routes>
             <Route path="/"             element={<Overview />} />
+            <Route path="/manager"     element={<Phase2Page />} />
             <Route path="/forecast"     element={<ForecastPage />} />
             <Route path="/graph"        element={<IntelligencePage />} />
             <Route path="/risk"         element={<RiskPage />} />

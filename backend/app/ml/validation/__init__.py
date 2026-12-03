@@ -78,7 +78,7 @@ class WalkForwardValidator:
 
     def __init__(
         self,
-        n_splits: int = 5,
+        n_splits: int = 2,
         min_train_ratio: float = 0.5,
         test_ratio: float = 0.1,
     ):

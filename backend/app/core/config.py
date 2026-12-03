@@ -102,13 +102,13 @@ class Settings(BaseSettings):
     # θ: minimum P(B|A) for an edge to be created
     tpke_confidence_threshold: float = 0.6
     # K: minimum number of times a sequence must occur
-    tpke_frequency_threshold: int = 3
+    tpke_frequency_threshold: int = 2
     # decay_rate per day: w_new = w_old × (1 - rate)^days
     tpke_decay_rate: float = 0.05
     # W: sliding window — only events within this many days are considered
-    tpke_window_size_days: int = 90
+    tpke_window_size_days: int = 120
     # lag_days: max days between event A and event B to count as a sequence
-    tpke_lag_days: int = 7
+    tpke_lag_days: int = 35
     # top-K edges to retain per node after each evolution pass
     tpke_top_k: int = 10
     # edge weight below which an edge is pruned

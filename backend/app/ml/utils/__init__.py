@@ -214,8 +214,8 @@ LIGHTGBM_REGRESSOR_PARAMS: dict[str, Any] = {
     "alpha": 0.9,               # huber quantile — focus on bulk of distribution
     "metric": "huber",
     "boosting_type": "gbdt",
-    "n_estimators": 1000,
-    "learning_rate": 0.02,      # lower LR + more trees → better generalisation
+    "n_estimators": 200,
+    "learning_rate": 0.05,
     "max_depth": -1,            # let num_leaves control complexity
     "num_leaves": 31,           # reduced from 63 — less overfitting
     "min_child_samples": 20,    # was 50 — too conservative for demand patterns
@@ -233,8 +233,8 @@ LIGHTGBM_CLASSIFIER_PARAMS: dict[str, Any] = {
     "objective": "binary",
     "metric": "binary_logloss",
     "boosting_type": "gbdt",
-    "n_estimators": 800,
-    "learning_rate": 0.02,
+    "n_estimators": 200,
+    "learning_rate": 0.05,
     "max_depth": -1,
     "num_leaves": 31,
     "min_child_samples": 20,
@@ -251,8 +251,8 @@ LIGHTGBM_CLASSIFIER_PARAMS: dict[str, Any] = {
 
 
 RANDOM_FOREST_PARAMS: dict[str, Any] = {
-    "n_estimators": 400,
-    "max_depth": 15,            # deeper trees capture supplier history patterns
+    "n_estimators": 100,
+    "max_depth": 10,            # deeper trees capture supplier history patterns
     "min_samples_split": 5,
     "min_samples_leaf": 2,
     "max_features": "sqrt",

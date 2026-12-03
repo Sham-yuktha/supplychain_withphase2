@@ -818,13 +818,54 @@ async def step6_tpke(period: str):
         forecast = json.loads(fp.read_text(encoding="utf-8"))
         evaluation = json.loads(ep.read_text(encoding="utf-8"))
         rca = json.loads(rp.read_text(encoding="utf-8"))
+
+        # Normalize category-forecast rows into the shape TPKEEngine expects:
+        #   entity_id, entity_type, predicted_value, forecast_date, metadata
+        def _norm_forecast(rows: list[dict]) -> list[dict]:
+            out = []
+            for r in rows:
+                cat = r.get("category") or r.get("entity_id")
+                if not cat:
+                    continue
+                out.append({
+                    "entity_id": cat,
+                    "entity_type": r.get("entity_type", "Product"),
+                    "predicted_value": float(r.get("predicted_demand") or r.get("predicted_value") or 0),
+                    "forecast_date": r.get("forecast_date") or r.get("date") or f"{period}-01",
+                    "metadata": {
+                        "region": r.get("region", ""),
+                        "logistics_risk": r.get("logistics_risk"),
+                        "supplier_risk": r.get("supplier_risk"),
+                    },
+                })
+            return out
+
+        # Normalize comparison records into the shape TPKEEngine expects:
+        #   entity_id, entity_type, actual_value, date
+        def _norm_actual(rows: list[dict]) -> list[dict]:
+            out = []
+            for r in rows:
+                cat = r.get("category") or r.get("entity_id")
+                if not cat:
+                    continue
+                out.append({
+                    "entity_id": cat,
+                    "entity_type": r.get("entity_type", "Product"),
+                    "actual_value": float(r.get("actual") or r.get("actual_value") or 0),
+                    "date": r.get("date") or r.get("forecast_date") or f"{period}-01",
+                })
+            return out
+
+        tpke_forecast = _norm_forecast(forecast.get("category_forecasts", []))
+        tpke_actual = _norm_actual(evaluation.get("comparison_records", []))
+
         try:
             conn = get_connection_manager()
             async with async_session_factory() as session:
                 engine = TPKEEngine(conn, session)
                 report = await engine.run(
-                    forecast_data=forecast.get("category_forecasts", []),
-                    actual_data=evaluation.get("comparison_records", []),
+                    forecast_data=tpke_forecast,
+                    actual_data=tpke_actual,
                     rca_report=rca.get("report", rca),
                     triggered_by=f"cycle_{period}",
                 )

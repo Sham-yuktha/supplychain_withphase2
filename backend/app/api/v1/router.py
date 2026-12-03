@@ -31,6 +31,7 @@ from app.ml.agent_memory.routes import router as agent_memory_router
 from app.api.v1.endpoints.cycle_routes import router as cycle_router
 from app.api.v1.endpoints.figures import router as figures_router
 from app.api.v1.endpoints.neo4j_explorer import router as neo4j_explorer_router
+# Phase 2 manager router is registered directly in app/main.py under /api/v2
 
 api_router = APIRouter()
 

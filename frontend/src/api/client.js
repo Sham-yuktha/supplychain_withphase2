@@ -196,6 +196,23 @@ export const api = {
 
   // Enterprise AI Investigation Copilot
   queryCopilot:           (b) => http.post('/api/v1/graphrag/copilot/query', b),
+
+  // Phase 2 — Supply Chain Manager
+  p2Dashboard:     () => http.get('/api/v2/manager/dashboard'),
+  p2Predictions:   () => http.get('/api/v2/manager/predictions'),
+  p2MonthlyContext: () => http.get('/api/v2/manager/monthly-context'),
+  p2Comparison:    (period) => http.get('/api/v2/manager/comparison', { params: period ? { period } : {} }),
+  p2ProcessingStatus: () => http.get('/api/v2/manager/processing-status'),
+  p2RootCause:     (period) => http.get('/api/v2/manager/root-cause', { params: period ? { period } : {} }),
+  p2UploadActuals: (file, period) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    fd.append('period', period)
+    return http.post('/api/v2/manager/upload-actuals', fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 300_000,
+    })
+  },
 }
 
 // WebSocket: mounted at /api/v1/ws

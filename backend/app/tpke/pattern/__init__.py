@@ -574,20 +574,34 @@ class PatternDetector:
         contributors = report.get("risk_contributors", [])
         patterns: list[TemporalPattern] = []
 
+        # Deduplicate by (source_id, target_id, relationship_type) so that
+        # multiple contributors with the same or empty entity_id don't create
+        # duplicate edges (which happened when RCA returns blank entity_ids).
+        seen: set[tuple[str, str, str]] = set()
+
         if contributors:
             for c in contributors:
-                source_id = str(c.get("entity_id", c.get("node_id", "entity_source")))
-                target_id = str(report.get("target_id", "late_delivery_main"))
-                score = float(c.get("score", c.get("contribution_score", 0.75)))
-                conf = float(c.get("confidence", 0.85))
-                freq = int(c.get("frequency", 5))
+                source_id = str(c.get("entity_id") or c.get("node_id") or "").strip()
+                # Skip contributors with blank entity_id — they carry no graph meaning
+                if not source_id:
+                    continue
+                target_id = str(report.get("target_id") or "late_delivery_main").strip()
+                rel = "RCA_CAUSAL_CASCADE"
+                dedup_key = (source_id, target_id, rel)
+                if dedup_key in seen:
+                    continue
+                seen.add(dedup_key)
+
+                score = float(c.get("score") or c.get("contribution_score") or 0.75)
+                conf = float(c.get("confidence") or 0.85)
+                freq = int(c.get("frequency") or 5)
 
                 patterns.append(TemporalPattern(
                     source_id=source_id,
                     source_type="Supplier",
                     target_id=target_id,
                     target_type="Shipment",
-                    relationship_type="RCA_CAUSAL_CASCADE",
+                    relationship_type=rel,
                     weight=round(score, 4),
                     confidence=conf,
                     frequency=freq,

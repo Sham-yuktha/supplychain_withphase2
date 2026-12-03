@@ -101,11 +101,6 @@ _CREATE_TPKE_EDGE = """
         source_type:              $source_type,
         target_type:              $target_type,
         edge_history:             $history_json,
-        supporting_event_ids:     $supporting_events,
-        supporting_window:        $supporting_window,
-        evidence_count:           $evidence_count,
-        support_ratio:            $support_ratio,
-        triggering_actual_upload: $triggering_upload,
         created_at:               $now,
         last_updated:             $now,
         updated_at:               $now
@@ -115,6 +110,19 @@ _CREATE_TPKE_EDGE = """
 
 # Strengthen or update an existing TPKE edge
 _UPDATE_TPKE_EDGE = """
+    MATCH (s {entity_id: $source_id})-[r:TPKE_INFERRED]->(t {entity_id: $target_id})
+    WHERE r.relationship_type = $rel_type
+    SET r.weight                   = $weight,
+        r.confidence               = $confidence,
+        r.frequency                = $frequency,
+        r.occurrence_count         = $frequency,
+        r.last_updated             = $now,
+        r.updated_at               = $now
+    RETURN r.weight AS weight
+"""
+
+# Strengthen an edge with full metadata (used only by _strengthen_edge, not decay)
+_STRENGTHEN_TPKE_EDGE = """
     MATCH (s {entity_id: $source_id})-[r:TPKE_INFERRED]->(t {entity_id: $target_id})
     WHERE r.relationship_type = $rel_type
     SET r.weight                   = $weight,
@@ -129,11 +137,6 @@ _UPDATE_TPKE_EDGE = """
         r.window                   = $window,
         r.temporal_score           = $temporal_score,
         r.edge_history             = $history_json,
-        r.supporting_event_ids     = $supporting_events,
-        r.supporting_window        = $supporting_window,
-        r.evidence_count           = $evidence_count,
-        r.support_ratio            = $support_ratio,
-        r.triggering_actual_upload = $triggering_upload,
         r.last_updated             = $now,
         r.updated_at               = $now
     RETURN r.weight AS weight
@@ -333,7 +336,6 @@ class EdgeManager:
                     "weight": new_weight,
                     "confidence": new_weight,
                     "frequency": edge.get("frequency", 1),
-                    "temporal_score": new_weight,
                     "now": ref.isoformat(),
                 })
                 mutation = EdgeMutation(
@@ -482,7 +484,7 @@ class EdgeManager:
         })
         history_json = json.dumps(hist_list[-10:])
 
-        await self._conn.execute_write(_UPDATE_TPKE_EDGE, {
+        await self._conn.execute_write(_STRENGTHEN_TPKE_EDGE, {
             "source_id":       pattern.source_id,
             "target_id":       pattern.target_id,
             "rel_type":        pattern.relationship_type,

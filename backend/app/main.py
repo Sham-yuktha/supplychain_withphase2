@@ -86,6 +86,10 @@ def create_application() -> FastAPI:
     # --- Routers ---
     application.include_router(api_router, prefix=API_V1_PREFIX)
 
+    # --- Phase 2: Supply Chain Manager (own /api/v2 namespace) ---
+    from app.phase2.router import router as phase2_router
+    application.include_router(phase2_router)
+
     return application
 
 
