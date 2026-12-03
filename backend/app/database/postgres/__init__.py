@@ -19,15 +19,21 @@ from app.core.config import get_settings
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
+_is_testing = settings.app_env == "testing"
+
+# NullPool does not accept pool_size / max_overflow — only pass them for non-test envs
+_engine_kwargs: dict = {
+    "echo": settings.debug,
+    "pool_pre_ping": True,
+}
+if _is_testing:
+    _engine_kwargs["poolclass"] = NullPool
+else:
+    _engine_kwargs["pool_size"] = 20
+    _engine_kwargs["max_overflow"] = 10
+
 # Create async engine
-engine = create_async_engine(
-    settings.database_url,
-    echo=settings.debug,
-    pool_pre_ping=True,
-    pool_size=20,
-    max_overflow=10,
-    poolclass=NullPool if settings.app_env == "testing" else None,
-)
+engine = create_async_engine(settings.database_url, **_engine_kwargs)
 
 # Session factory
 async_session_factory = async_sessionmaker(
