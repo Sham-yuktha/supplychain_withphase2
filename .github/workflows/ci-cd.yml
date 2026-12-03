@@ -36,20 +36,6 @@ jobs:
   # --- Backend Unit Tests ---
   backend-test:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: amasci_test
-          POSTGRES_PASSWORD: amasci_test_pass
-          POSTGRES_DB: amasci_test_db
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -60,9 +46,15 @@ jobs:
         run: |
           cd backend
           pip install -r requirements.txt
+      - name: Create required data directories
+        run: |
+          mkdir -p backend/data/models
+          mkdir -p backend/data/uploads
+          mkdir -p backend/data/logs
+          mkdir -p backend/data/actuals_real
+          mkdir -p backend/data/phase2
       - name: Run Phase 2 unit tests
-        # Run only pure unit tests (no Neo4j / Postgres / models needed).
-        # Integration and critical tests require the full stack — skipped in CI.
+        # Pure unit tests only — no Neo4j / Postgres / trained models needed.
         env:
           APP_ENV: testing
           DATABASE_URL: postgresql+asyncpg://amasci_test:amasci_test_pass@localhost:5432/amasci_test_db
@@ -75,9 +67,16 @@ jobs:
           UPLOAD_DIR: ./data/uploads
           LOG_DIR: ./data/logs
           ACTUALS_DIR: ./data/actuals_real
+          ALLOW_ENRICHMENT_FALLBACK: "true"
+          RESET_CYCLE_ON_STARTUP: "false"
+          RETRAIN_ON_UPLOAD: "false"
+          PYTHONPATH: .
         run: |
           cd backend
-          pytest tests/unit/phase2/ -v --tb=short --override-ini="addopts="
+          pytest tests/unit/phase2/ -v --tb=short \
+            --override-ini="addopts=" \
+            --no-header \
+            -p no:cacheprovider
       - name: Upload coverage
         if: always()
         uses: actions/upload-artifact@v4
